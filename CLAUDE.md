@@ -45,6 +45,18 @@ shared/       code commun Node / navigateur : prétraitement, pooling, format d'
   rédigés pour Vincent (virgules, deux-points ou parenthèses à la place).
 - Commentaires de code en français.
 
+## Sécurité (dépôt public)
+
+- Jamais de clé API, jeton, mot de passe ou donnée personnelle dans le code, les données ou
+  l'historique git. Un secret éventuel va dans les secrets GitHub Actions et passe par `env:`
+  uniquement à l'étape qui en a besoin. Vérifier avant chaque push (`detect-secrets scan`).
+- Workflows : `permissions: contents: read` par défaut, droits élargis seulement au job qui en a
+  besoin ; actions épinglées par SHA de commit (avec la version en commentaire) ; `npm ci
+  --ignore-scripts` ; `persist-credentials: false` ; jamais de `pull_request_target` ; les entrées
+  de workflow passent par `env:` plutôt que d'être interpolées dans `run:`.
+- La politique de sécurité du contenu est injectée par `vite.config.mjs` (version publiée) : toute
+  nouvelle origine (image, API) doit y être ajoutée explicitement.
+
 ## Commandes
 
 ```bash

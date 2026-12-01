@@ -11,3 +11,12 @@ web/public/model/
 web/public/fixture-img/
 *.tmp-*
 .DS_Store
+# Jamais de secrets dans le dépôt
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa*
+.npmrc.local

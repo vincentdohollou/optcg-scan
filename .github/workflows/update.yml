@@ -2,6 +2,10 @@ name: Données et déploiement
 
 # Chaque nuit : prix Cardmarket + TCGplayer, historique, index de reconnaissance,
 # puis publication de l'appli sur GitHub Pages. Aussi relancé à chaque modification du code.
+#
+# Sécurité : actions épinglées par empreinte de commit (mises à jour par Dependabot),
+# droits minimaux par job, jeton GitHub exposé uniquement aux deux étapes qui publient
+# la branche data, installation npm sans scripts.
 on:
   schedule:
     # 03:17 UTC, après la publication du guide des prix Cardmarket (vers 02:45 heure de Paris)
@@ -22,15 +26,14 @@ on:
       - 'web/**'
       - 'shared/**'
       - 'pipeline/**'
+      - 'tools/data-branch.sh'
       - 'package.json'
       - 'package-lock.json'
       - 'vite.config.mjs'
       - '.github/workflows/update.yml'
 
 permissions:
-  contents: write
-  pages: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: data
@@ -40,29 +43,31 @@ jobs:
   build:
     runs-on: ubuntu-latest
     timeout-minutes: 180
-    env:
-      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      # onnxruntime-node : inutile de télécharger les binaires CUDA
-      ONNXRUNTIME_NODE_INSTALL: skip
+    permissions:
+      contents: write # publier la branche data
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 22
           cache: npm
 
-      - name: Dépendances
-        run: npm ci
+      - name: Dépendances (sans scripts d'installation)
+        run: npm ci --ignore-scripts
 
       - name: Tests
         run: npm test
 
       - name: Récupérer la branche data
         run: bash tools/data-branch.sh pull
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Cache du modèle de reconnaissance
-        uses: actions/cache@v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: web/public/model
           key: model-${{ hashFiles('pipeline/model-config.json') }}
@@ -81,9 +86,11 @@ jobs:
 
       - name: Évaluation et calibration (une fois par modèle)
         continue-on-error: true
+        env:
+          RECALIBRATE: ${{ inputs.recalibrate }}
         run: |
           KEY=$(node -e "import('./pipeline/config.mjs').then(m => console.log(m.loadModelConfig().key))")
-          if [ "${{ inputs.recalibrate }}" = "true" ] || [ ! -f "store/calibration/$KEY.json" ]; then
+          if [ "$RECALIBRATE" = "true" ] || [ ! -f "store/calibration/$KEY.json" ]; then
             node pipeline/eval.mjs --write-calibration
           else
             echo "Calibration déjà faite pour le modèle $KEY"
@@ -94,20 +101,26 @@ jobs:
 
       - name: Sauvegarder la branche data
         run: bash tools/data-branch.sh push "Données du $(date -u +%F)"
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Construire l'appli
         run: npm run build
 
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
         with:
           path: dist
 
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

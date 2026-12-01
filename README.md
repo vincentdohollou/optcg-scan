@@ -58,6 +58,20 @@ et elle fonctionne même hors connexion (avec les prix de la dernière mise à j
   possibles, à départager avec les vignettes.
 - Les prix sont des indicateurs (tendance, moyennes) et pas des offres en temps réel.
 
+## Sécurité
+
+- **Aucune clé API ni secret** : toutes les sources sont publiques (guide des prix Cardmarket,
+  tcgcsv.com, modèle Hugging Face). Le seul jeton utilisé est celui que GitHub fournit à
+  l'automatisation pendant son exécution ; il n'est jamais écrit dans le code ni dans les données.
+- L'appli ne collecte rien : pas de compte, pas de suivi. Les lots restent dans le téléphone.
+- Automatisation durcie : droits minimaux par étape, actions GitHub épinglées par empreinte de
+  commit, installation des dépendances sans scripts, mises à jour proposées par Dependabot et
+  vérifiées automatiquement (tests + construction) avant fusion.
+- Appli publiée avec une politique de sécurité du contenu stricte : elle ne peut charger que ses
+  propres fichiers et les images de cartes TCGplayer, et n'envoie aucune donnée ailleurs.
+- `.gitignore` bloque les fichiers de secrets courants (`.env`, clés...). Si un jour une clé
+  devient nécessaire, elle ira dans **Settings → Secrets and variables → Actions**, jamais dans le code.
+
 ## Développement
 
 Voir `CLAUDE.md` pour l'architecture et les commandes. En bref :
