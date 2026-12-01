@@ -4,9 +4,11 @@ import {
   secondaryLine, state, tcgplayerUrl, variantsOf,
 } from './data.js';
 import { drawChart, drawSpark } from './chart.js';
+import { openCollection } from './collection.js';
 import { escapeHtml, fmtDate, fmtEur, fmtPct, fmtUsd, h, plural, todayEpochDay } from './format.js';
 import {
-  addToLot, archive, archiveLot, deleteArchived, lot, lotCount, onLot, restoreLot, undoAdd,
+  addToCollection, addToLot, archive, archiveLot, deleteArchived, lot, lotCount, moveLotToCollection, onCollection,
+  onLot, ownedQty, restoreLot, setCollectionQty, undoAdd,
   setQty, setSetting, settings,
 } from './store.js';
 
@@ -19,6 +21,7 @@ const stack = [];
 const viewListeners = new Set();
 export const onViews = (fn) => viewListeners.add(fn);
 export const viewsOpen = () => stack.length > 0;
+export const topView = () => stack.at(-1);
 
 export function openView(id, render) {
   const el = $(id);
@@ -57,6 +60,8 @@ export function toast(msg, action) {
 // ------------------------------------------------------------ Bandeau du haut
 const metaChips = (card) => {
   const parts = [];
+  const owned = ownedQty(card.id);
+  if (owned) parts.push(h('span', { class: 'chip owned', title: 'Dans ta collection' }, `✓ ×${owned}`));
   if (card.variant) parts.push(h('span', { class: 'chip variant' }, card.variant));
   parts.push(h('span', {}, card.num));
   if (card.rarity) parts.push(h('span', { class: 'chip' }, card.rarity));
@@ -120,6 +125,10 @@ export function showResult(card, { tentative = false, alts = [], onPickAlt, ambi
   );
 }
 export const currentShown = () => shownId;
+onCollection(() => {
+  const card = shownId && state.byId.get(shownId);
+  if (card) $('result-meta').replaceChildren(...metaChips(card));
+});
 /** Source du prix affiché, en clair. */
 export function priceSource(id) {
   const r = refPrice(id, settings.basis);
@@ -202,7 +211,13 @@ function renderDetail(card, onAdd) {
         delta,
         h('div', { class: 'btn-row' },
           h('button', { class: 'btn primary', onclick: () => onAdd ? onAdd(card) : addFromDetail(card) }, '+ Ajouter au lot'),
+          h('button', { class: 'btn', onclick: () => {
+            addToCollection(card.id, 1);
+            toast(`Ajouté à ta collection : ${card.name} (×${ownedQty(card.id)})`, { label: 'Annuler', fn: () => setCollectionQty(card.id, ownedQty(card.id) - 1) });
+            renderDetail(card, onAdd);
+          } }, '+ Ma collection'),
         ),
+        ownedQty(card.id) ? h('div', { class: 'muted' }, `Dans ta collection : ×${ownedQty(card.id)}`) : null,
       ),
     ),
     h('div', { class: 'section' }, 'Évolution du prix'),
@@ -330,10 +345,16 @@ function renderLot() {
         }))
       : h('div', { class: 'empty-state' }, 'Lot vide. Vise une carte, vérifie la version en haut, puis touche « Ajouter » (ou tape deux fois sur l\'image).'),
     h('div', { class: 'btn-row' },
+      items.length ? h('button', { class: 'btn primary', onclick: () => {
+        const n = moveLotToCollection(lotTotals());
+        toast(`${plural(n, 'carte rangée', 'cartes rangées')} dans ta collection`, { label: 'Voir', fn: () => { history.back(); setTimeout(openCollection, 50); } });
+        renderLot();
+      } }, 'Ranger dans ma collection') : null,
       items.length ? h('button', { class: 'btn', onclick: exportCsv }, 'Exporter (CSV)') : null,
       items.length && navigator.share ? h('button', { class: 'btn', onclick: shareLot }, 'Partager') : null,
       items.length ? h('button', { class: 'btn', onclick: () => { archiveLot(lotTotals()); toast('Lot archivé, nouveau lot démarré'); renderLot(); } }, 'Nouveau lot') : null,
     ),
+    h('div', { class: 'btn-row' }, h('button', { class: 'btn', onclick: openCollection }, 'Voir ma collection ›')),
     archive.length ? h('div', { class: 'section' }, 'Lots précédents') : null,
     archive.length
       ? h('ul', { class: 'lot-items' }, archive.map((a) =>

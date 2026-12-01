@@ -58,6 +58,9 @@
           <button id="btn-search" class="tool" aria-label="Rechercher une carte">
             <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
           </button>
+          <button id="btn-collection" class="tool" aria-label="Ma collection">
+            <svg viewBox="0 0 24 24"><rect x="7" y="3" width="12" height="16" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h9"/></svg>
+          </button>
           <button id="btn-torch" class="tool" aria-label="Lampe" hidden>
             <svg viewBox="0 0 24 24"><path d="M8 2h8l-1 6H9z"/><path d="M9 8h6v4l-1.5 10h-3L9 12z"/></svg>
           </button>
@@ -103,6 +106,15 @@
         <h2>Lot en cours</h2>
       </div>
       <div class="view-body" id="lot-body"></div>
+    </section>
+
+    <!-- Collection -->
+    <section id="view-collection" class="view" hidden>
+      <div class="view-head">
+        <button class="back" data-close aria-label="Fermer">‹</button>
+        <h2>Ma collection</h2>
+      </div>
+      <div class="view-body" id="collection-body"></div>
     </section>
 
     <!-- Recherche -->

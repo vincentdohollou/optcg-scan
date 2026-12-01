@@ -1,5 +1,6 @@
 // Point d'entrée : chargement, caméra, boucle de reconnaissance, câblage de l'interface.
 import { Camera } from './camera.js';
+import { openCollection } from './collection.js';
 import { Recognizer, Tracker } from './scanner.js';
 import { loadCatalog, loadManifest, priceLabel, refPrice, state, url } from './data.js';
 import { addToLot, onSettings, settings, undoAdd } from './store.js';
@@ -247,6 +248,7 @@ function wireUi() {
     if (card) openDetail(card);
   });
   $('lot-open').addEventListener('click', openLot);
+  $('btn-collection').addEventListener('click', openCollection);
   $('btn-search').addEventListener('click', () =>
     openSearch((card) => {
       pinned = { card, fromNum: null };

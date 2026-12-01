@@ -23,6 +23,8 @@ Appli (web/, PWA, tout tourne dans le téléphone)
   worker.js   onnxruntime-web (WASM) + recherche des plus proches voisins dans index.bin
   scanner.js  verrouillage d'une carte (seuils show/lock/high/margin)
   ui.js       bandeau du haut, détail + courbe (chart.js), lot, recherche, réglages
+  collection.js  « Ma collection » : valeur, évolution 30 j, sauvegarde / restauration fichier .json
+  store.js    tout l'état local (localStorage) : réglages, lot, archives, collection, format de sauvegarde
   sw.js       hors ligne + en-têtes COOP/COEP (multi-cœur pour l'inférence)
 shared/       code commun Node / navigateur : prétraitement, pooling, format d'index
 ```
@@ -49,6 +51,9 @@ shared/       code commun Node / navigateur : prétraitement, pooling, format d'
 - Interface et textes en **français**. Pas de tiret cadratin dans les textes affichés ou
   rédigés pour Vincent (virgules, deux-points ou parenthèses à la place).
 - Commentaires de code en français.
+- Format du fichier de sauvegarde (`store.js`, `BACKUP_VERSION`) : rester capable de relire les
+  anciennes versions ; tout contenu importé est nettoyé (`parseBackup`) et affiché en texte, jamais
+  interprété comme du HTML.
 
 ## Sécurité (dépôt public)
 

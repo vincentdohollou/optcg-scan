@@ -103,8 +103,37 @@ with sync_playwright() as p:
     lines = page.locator(".lot-items").first.locator(".lot-item").count()
     check(lines == 2, f"une ligne par carte : {lines} lignes")
     page.screenshot(path=f"{OUT}/3-lot.png")
+
+    # Collection : ranger le lot, sauvegarder dans un fichier, vider, restaurer depuis le fichier
+    page.on("dialog", lambda d: d.accept())
+    page.get_by_role("button", name="Ranger dans ma collection").click()
+    page.wait_for_function("() => document.getElementById('lot-count').textContent.startsWith('0 ')", timeout=5000)
+    check(True, "lot rangé dans la collection (lot vidé)")
     page.go_back()
     page.wait_for_selector("#view-lot", state="hidden")
+    check("✓ ×" in page.inner_text("#result-meta"), f"carte possédée signalée en haut : {page.inner_text('#result-meta')!r}")
+    page.click("#btn-collection")
+    page.wait_for_selector("#view-collection:not([hidden])")
+    time.sleep(0.6)
+    head = page.inner_text("#collection-body .lot-head")
+    check("3 cartes" in head and "2 références" in head, f"collection : {head.splitlines()[:2]!r}")
+    page.screenshot(path=f"{OUT}/8-collection.png")
+    with page.expect_download() as dl:
+        page.get_by_role("button", name="Enregistrer dans un fichier").click()
+    backup = f"{OUT}/sauvegarde.json"
+    dl.value.save_as(backup)
+    data = json.load(open(backup))
+    check(data.get("app") == "op-scan" and sum(x["qty"] for x in data["collection"]) == 3, f"fichier de sauvegarde : {len(data['collection'])} références, {len(data['archive'])} lot(s) archivé(s)")
+    page.get_by_role("button", name="Vider la collection").click()
+    page.wait_for_selector("#collection-body .empty-state")
+    check(True, "collection vidée")
+    page.set_input_files("#collection-body input[type=file]", backup)
+    page.wait_for_selector(".confirm-panel")
+    page.get_by_role("button", name="Remplacer ce qui est sur l'appareil").click()
+    page.wait_for_function("() => document.querySelector('#collection-body .lot-head')?.innerText.includes('3 cartes')", timeout=5000)
+    check(True, "collection restaurée depuis le fichier (3 cartes)")
+    page.go_back()
+    page.wait_for_selector("#view-collection", state="hidden")
 
     # Détail + courbe
     page.click("#result-thumb")

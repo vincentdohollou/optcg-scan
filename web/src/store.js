@@ -1,6 +1,13 @@
-// État persistant dans le navigateur : réglages et lots.
+// État persistant dans le navigateur : réglages, lots et collection.
+// Tout reste sur l'appareil (stockage du navigateur). La sauvegarde dans un fichier sert à
+// le retrouver après un effacement du navigateur ou à le transférer sur un autre appareil.
 
-const K = { settings: 'opscan.settings.v1', lot: 'opscan.lot.v1', archive: 'opscan.archive.v1' };
+const K = {
+  settings: 'opscan.settings.v1',
+  lot: 'opscan.lot.v1',
+  archive: 'opscan.archive.v1',
+  collection: 'opscan.collection.v1',
+};
 
 function load(key, fallback) {
   try {
@@ -116,4 +123,165 @@ export function deleteArchived(id) {
   const i = archive.findIndex((a) => a.id === id);
   if (i >= 0) archive.splice(i, 1);
   save(K.archive, archive);
+}
+
+// ------------------------------------------------------------ Collection
+// Les cartes possédées : une ligne par carte (identifiant TCGplayer) avec sa quantité.
+export const collection = { items: [], updatedAt: null, lastBackupAt: null, ...load(K.collection, {}) };
+const collectionListeners = new Set();
+export const onCollection = (fn) => collectionListeners.add(fn);
+function collectionChanged() {
+  collection.updatedAt = new Date().toISOString();
+  save(K.collection, collection);
+  for (const fn of collectionListeners) fn(collection);
+  requestPersistence();
+}
+
+export const ownedQty = (cardId) => collection.items.find((x) => x.id === cardId)?.qty || 0;
+export const collectionCount = () => collection.items.reduce((s, x) => s + x.qty, 0);
+
+export function addToCollection(cardId, qty = 1) {
+  const it = collection.items.find((x) => x.id === cardId);
+  if (it) {
+    it.qty += qty;
+    it.at = Date.now();
+  } else collection.items.push({ id: cardId, qty, at: Date.now() });
+  collectionChanged();
+}
+export function setCollectionQty(cardId, qty) {
+  const i = collection.items.findIndex((x) => x.id === cardId);
+  if (i < 0) return;
+  if (qty <= 0) collection.items.splice(i, 1);
+  else collection.items[i].qty = qty;
+  collectionChanged();
+}
+/** Range tout le lot en cours dans la collection, puis l'archive. Retourne le nombre de cartes rangées. */
+export function moveLotToCollection(totals) {
+  const n = lot.items.reduce((s, x) => s + x.qty, 0);
+  for (const it of lot.items) {
+    const c = collection.items.find((x) => x.id === it.id);
+    if (c) {
+      c.qty += it.qty;
+      c.at = Date.now();
+    } else collection.items.push({ id: it.id, qty: it.qty, at: Date.now() });
+  }
+  collectionChanged();
+  archiveLot(totals);
+  return n;
+}
+export function clearCollection() {
+  collection.items = [];
+  collectionChanged();
+}
+
+/**
+ * Demande au navigateur de ne pas effacer les données de l'appli pour faire de la place
+ * (sans effet si déjà accordé ou non pris en charge).
+ */
+let persistAsked = false;
+export async function requestPersistence() {
+  if (persistAsked || !navigator.storage?.persist) return;
+  persistAsked = true;
+  try {
+    if (!(await navigator.storage.persisted())) await navigator.storage.persist();
+  } catch {
+    // facultatif
+  }
+}
+export async function isPersisted() {
+  try {
+    return Boolean(await navigator.storage?.persisted?.());
+  } catch {
+    return false;
+  }
+}
+
+// ------------------------------------------------------------ Sauvegarde dans un fichier
+export const BACKUP_APP = 'op-scan';
+export const BACKUP_VERSION = 1;
+
+/** Contenu du fichier de sauvegarde (collection + lots). */
+export function exportData() {
+  return {
+    app: BACKUP_APP,
+    version: BACKUP_VERSION,
+    exportedAt: new Date().toISOString(),
+    collection: collection.items.map(({ id, qty, at }) => ({ id, qty, at })),
+    lot: lot.items.map(({ id, qty, at }) => ({ id, qty, at })),
+    archive: archive.map((a) => ({ createdAt: a.createdAt, closedAt: a.closedAt, totals: a.totals, items: a.items.map(({ id, qty, at }) => ({ id, qty, at })) })),
+  };
+}
+export function markBackedUp() {
+  collection.lastBackupAt = new Date().toISOString();
+  save(K.collection, collection);
+}
+
+const MAX_QTY = 9999;
+function cleanItems(list) {
+  if (!Array.isArray(list)) return [];
+  const byId = new Map();
+  for (const x of list) {
+    const id = Number(x?.id);
+    const qty = Math.floor(Number(x?.qty));
+    if (!Number.isInteger(id) || id <= 0 || !(qty > 0)) continue;
+    const at = Number.isFinite(Number(x?.at)) ? Number(x.at) : Date.now();
+    const cur = byId.get(id);
+    byId.set(id, { id, qty: Math.min(MAX_QTY, (cur?.qty || 0) + qty), at: Math.max(cur?.at || 0, at) });
+  }
+  return [...byId.values()];
+}
+
+/**
+ * Lit et vérifie un fichier de sauvegarde. Lève une erreur lisible si le fichier n'est pas
+ * une sauvegarde OP Scan. Ne modifie rien.
+ */
+export function parseBackup(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error("ce fichier n'est pas une sauvegarde OP Scan (format illisible)");
+  }
+  if (!data || data.app !== BACKUP_APP) throw new Error("ce fichier n'est pas une sauvegarde OP Scan");
+  if (!(data.version <= BACKUP_VERSION)) throw new Error("sauvegarde créée par une version plus récente de l'appli : mets l'appli à jour");
+  const archived = Array.isArray(data.archive)
+    ? data.archive.slice(0, 30).map((a) => ({
+        id: uid(),
+        createdAt: typeof a?.createdAt === 'string' ? a.createdAt : new Date().toISOString(),
+        closedAt: typeof a?.closedAt === 'string' ? a.closedAt : null,
+        totals: a?.totals && Number.isFinite(Number(a.totals.eur)) ? { eur: Number(a.totals.eur) } : null,
+        items: cleanItems(a?.items).map((x) => ({ ...x, key: uid() })),
+      }))
+    : [];
+  return {
+    exportedAt: typeof data.exportedAt === 'string' ? data.exportedAt : null,
+    collection: cleanItems(data.collection),
+    lot: cleanItems(data.lot),
+    archive: archived.filter((a) => a.items.length),
+  };
+}
+
+/**
+ * Applique une sauvegarde lue par parseBackup.
+ *  - "replace" : la collection et les lots de l'appareil sont remplacés par ceux du fichier
+ *  - "merge"   : les quantités du fichier s'ajoutent à la collection actuelle (lots inchangés,
+ *                lots archivés du fichier ajoutés)
+ */
+export function applyBackup(b, mode) {
+  if (mode === 'replace') {
+    collection.items = b.collection.map((x) => ({ ...x }));
+    Object.assign(lot, newLot(), { items: b.lot.map((x) => ({ ...x, key: uid(), src: 'fichier' })) });
+    archive.splice(0, archive.length, ...b.archive);
+  } else {
+    for (const x of b.collection) {
+      const c = collection.items.find((y) => y.id === x.id);
+      if (c) c.qty = Math.min(MAX_QTY, c.qty + x.qty);
+      else collection.items.push({ ...x });
+    }
+    archive.unshift(...b.archive);
+    archive.splice(30);
+  }
+  save(K.archive, archive);
+  changed();
+  collectionChanged();
 }

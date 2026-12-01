@@ -241,3 +241,13 @@ select.basis { padding: 8px 10px; border-radius: 8px; background: var(--surface-
 .boot .bar div { height: 100%; width: 0; background: var(--accent); transition: width 0.2s; }
 .boot-note { font-size: 12.5px; color: var(--text-secondary); }
 .boot.error #boot-step { color: var(--bad); }
+
+/* Collection */
+.chip.owned { background: rgba(10, 172, 35, 0.18); color: var(--good); }
+.coll-tools { display: flex; gap: 8px; margin-top: 10px; }
+.coll-search { flex: 1; min-width: 0; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--surface-2); outline: none; }
+.coll-search:focus { border-color: var(--accent); }
+.confirm-panel { margin-bottom: 14px; padding: 12px 14px; border-radius: var(--radius); background: var(--surface-2); border: 1px solid var(--accent); }
+.confirm-panel p { margin: 6px 0 0; color: var(--text-secondary); font-size: 13.5px; }
+.note.warn { color: var(--accent); }
+.lot-items .empty-state { padding: 20px 10px; }

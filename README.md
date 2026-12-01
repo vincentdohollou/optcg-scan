@@ -15,6 +15,12 @@ Appli perso et gratuite pour **scanner des cartes One Piece TCG** et voir tout d
   partage, lots archivés.
 - Si la reconnaissance hésite entre deux versions (normale / parallèle...), les vignettes
   « Pas la bonne version ? » permettent de corriger d'un geste avant d'ajouter.
+- **Ma collection** : depuis le lot, « Ranger dans ma collection » (ou « + Ma collection » sur la
+  fiche d'une carte). Valeur totale au prix du jour et son évolution sur 30 jours, tri, filtre,
+  quantités. Une carte déjà possédée est signalée en haut quand tu la scannes (✓ ×2).
+- **Sauvegarde dans un fichier** : collection et lots sont gardés automatiquement sur l'appareil ;
+  « Enregistrer dans un fichier » crée un `.json` à garder (Fichiers, Drive...) et « Ouvrir une
+  sauvegarde » le relit, sur le même appareil ou un autre (remplacer ou ajouter).
 - Les cartes **françaises et japonaises** sont reconnues aussi : la reconnaissance se fait sur
   l'illustration.
 
