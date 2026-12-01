@@ -9,7 +9,7 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import sharp from 'sharp';
-import { CACHE, TCG_IMG, loadModelConfig } from './config.mjs';
+import { CACHE, CALIBRATION_VERSION, TCG_IMG, loadModelConfig } from './config.mjs';
 import { getBuffer, mapLimit } from './lib/http.mjs';
 import { ensureDir, readJson, summary, todayUtc, writeBytes, writeJson } from './lib/fsutil.mjs';
 import { P } from './lib/store.mjs';
@@ -204,8 +204,10 @@ async function main() {
   };
   // "show" : nettement au-dessus du fond, bien en dessous des vraies cartes
   const show = Math.max(negMax + 0.03, negP99 + 0.3 * (posP5 - negP99));
-  // "lock" (deux analyses d'accord) : précision >= 97 % sur le numéro, sans exiger plus que p10
-  const lock = Math.max(show + 0.03, Math.min(firstAbove(show, 1, 'sameNum', 0.97), posP10));
+  // "lock" (deux analyses d'accord) : précision >= 97 % sur le numéro, mais jamais au-delà du
+  // milieu entre "fond" et "bonne carte" (de vraies photos scorent moins bien que la simulation ;
+  // la confirmation sur deux analyses et la marge protègent des erreurs)
+  const lock = Math.max(show + 0.03, Math.min(firstAbove(show, 1, 'sameNum', 0.97), posP10, (negMax + posP5) / 2));
   // "high" (une seule analyse suffit) : précision >= 99,5 %, sans exiger plus que la médiane
   const high = Math.max(lock + 0.04, Math.min(firstAbove(lock, 1, 'sameNum', 0.995), posMed));
   const wrongMargins = pos.filter((p) => !p.sameNum).map((p) => p.margin);
@@ -237,7 +239,7 @@ async function main() {
   ensureDir(path.dirname(P.report('eval.md')));
   writeFileSync(P.report('eval.md'), `# Évaluation de la reconnaissance\n\nGénéré le ${todayUtc()}.\n\n${lines.join('\n')}\n`);
   if (argv['write-calibration']) {
-    writeJson(P.calibration(cfg.key), { date: todayUtc(), thresholds, acc, accNum, top5, samples: n }, { pretty: true });
+    writeJson(P.calibration(cfg.key), { version: CALIBRATION_VERSION, date: todayUtc(), thresholds, acc, accNum, top5, samples: n }, { pretty: true });
     console.log(`Calibration écrite : ${P.calibration(cfg.key)}`);
   }
 }

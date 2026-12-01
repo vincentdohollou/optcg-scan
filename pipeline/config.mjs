@@ -35,6 +35,9 @@ export const DAILY_RETENTION_DAYS = 180;
 /** Nombre de fichiers d'historique côté appli. */
 export const HISTORY_SHARDS = 64;
 
+/** Version de la méthode de calibration des seuils : l'incrémenter relance l'évaluation. */
+export const CALIBRATION_VERSION = 3;
+
 /** Version du prétraitement : à incrémenter si on change la façon de préparer les images. */
 export const PREPROCESS_VERSION = 2;
 

@@ -89,11 +89,11 @@ jobs:
         env:
           RECALIBRATE: ${{ inputs.recalibrate }}
         run: |
-          KEY=$(node -e "import('./pipeline/config.mjs').then(m => console.log(m.loadModelConfig().key))")
-          if [ "$RECALIBRATE" = "true" ] || [ ! -f "store/calibration/$KEY.json" ]; then
+          STATUS=$(node -e "import('./pipeline/config.mjs').then(async (m) => { const k = m.loadModelConfig().key; const fs = await import('node:fs'); const f = 'store/calibration/' + k + '.json'; const c = fs.existsSync(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : null; console.log(c && c.version === m.CALIBRATION_VERSION ? 'ok' : 'a-refaire'); })")
+          if [ "$RECALIBRATE" = "true" ] || [ "$STATUS" != "ok" ]; then
             node pipeline/eval.mjs --write-calibration
           else
-            echo "Calibration déjà faite pour le modèle $KEY"
+            echo "Calibration à jour"
           fi
 
       - name: Données de l'appli
