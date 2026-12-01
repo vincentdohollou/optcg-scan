@@ -21,13 +21,17 @@ GitHub Actions (chaque nuit, .github/workflows/update.yml)
 Appli (web/, PWA, tout tourne dans le téléphone)
   camera.js   flux caméra, cadre de visée au format carte, découpe de la zone
   worker.js   onnxruntime-web (WASM) + recherche des plus proches voisins dans index.bin
-  scanner.js  verrouillage d'une carte (seuils show/lock/high/margin), réarmement pour l'ajout auto
+  scanner.js  verrouillage d'une carte (seuils show/lock/high/margin)
   ui.js       bandeau du haut, détail + courbe (chart.js), lot, recherche, réglages
   sw.js       hors ligne + en-têtes COOP/COEP (multi-cœur pour l'inférence)
 shared/       code commun Node / navigateur : prétraitement, pooling, format d'index
 ```
 
 ## Règles importantes
+
+- **Pas d'ajout automatique au lot** (choix de Vincent) : tant que la reconnaissance n'est pas
+  fiable à 100 %, une carte n'entre dans le lot que par un geste (bouton « Ajouter » en bas ou
+  double tap sur l'image), après vérification visuelle de la version affichée en haut.
 
 - **Le prétraitement doit rester identique** entre `pipeline/lib/image-node.mjs` (galerie) et
   `web/src/camera.js` (caméra) : même marge intérieure (`inset`), même taille, même normalisation

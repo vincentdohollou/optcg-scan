@@ -2,7 +2,7 @@
 import { Camera } from './camera.js';
 import { Recognizer, Tracker } from './scanner.js';
 import { loadCatalog, loadManifest, priceLabel, refPrice, state, url } from './data.js';
-import { addToLot, lot, onSettings, removeFromLot, replaceInLot, setSetting, settings } from './store.js';
+import { addToLot, onSettings, settings, undoAdd } from './store.js';
 import {
   currentShown, onViews, openDetail, openLot, openSearch, openSettings, refreshResultPrice,
   renderLotBar, showResult, toast, viewsOpen,
@@ -64,7 +64,6 @@ let paused = false;
 let engineInfo = '';
 let pinned = null; // { card, fromNum } : version choisie à la main pour la carte présente
 let seenNum = null; // numéro de la carte actuellement reconnue
-let lastAuto = null; // dernier ajout automatique { key, num, id }
 let audio = null;
 
 const thresholds = () => {
@@ -99,15 +98,46 @@ function setHint(text) {
 function pickAlt(card) {
   pinned = { card, fromNum: seenNum };
   display(card, []);
-  if (lastAuto && lastAuto.num === seenNum && lot.items.some((x) => x.key === lastAuto.key)) {
-    replaceInLot(lastAuto.key, card.id);
-    lastAuto.id = card.id;
-    toast(`Version corrigée : ${card.variant || 'normale'} (${priceLabel(card.id, settings.basis)})`);
-  }
 }
 
 function display(card, alts, ambiguous = false) {
   showResult(card, { alts: alts.filter((id) => id !== card.id), onPickAlt: pickAlt, ambiguous });
+  if (!$('price-tag').hidden) showTag(card);
+}
+
+// ------------------------------------------------------------ Prix posé sur la carte filmée
+function showTag(card) {
+  $('price-tag-value').textContent = priceLabel(card.id, settings.basis);
+  $('price-tag-name').textContent = [card.name, card.variant].filter(Boolean).join(' · ');
+  $('price-tag').hidden = false;
+}
+function hideTag() {
+  $('price-tag').hidden = true;
+}
+
+// ------------------------------------------------------------ Ajout au lot (toujours volontaire)
+let addedTimer = null;
+function addCurrent() {
+  const card = state.byId.get(currentShown());
+  if (!card) {
+    toast('Vise d\'abord une carte');
+    return;
+  }
+  const key = addToLot(card.id, 'manual');
+  feedback('add');
+  const btn = $('btn-add');
+  btn.classList.add('added');
+  $('add-label').textContent = 'Ajouté au lot';
+  clearTimeout(addedTimer);
+  addedTimer = setTimeout(() => {
+    btn.classList.remove('added');
+    refreshResultPrice();
+  }, 900);
+  const guide = $('guide');
+  guide.classList.remove('flash');
+  void guide.offsetWidth; // relance l'animation
+  guide.classList.add('flash');
+  toast(`Ajouté : ${card.name} ${card.num} (${priceLabel(card.id, settings.basis)})`, { label: 'Annuler', fn: () => undoAdd(key) });
 }
 
 /**
@@ -144,19 +174,16 @@ function handle(res) {
     const alts = [r.best.id, ...r.alts];
     if (r.isNew && !pinned) feedback('lock');
     display(shown, alts, ambiguous && !pinned);
-    if (settings.autoAdd && (tracker.armed || card.num !== lastAuto?.num)) {
-      const key = addToLot(shown.id, 'scan');
-      lastAuto = { key, num: card.num, id: shown.id };
-      tracker.consumed();
-      feedback('add');
-      toast(`Ajouté : ${shown.name} ${shown.num} (${priceLabel(shown.id, settings.basis)})`, { label: 'Annuler', fn: () => removeFromLot(key) });
-    }
-    setHint(settings.autoAdd ? 'Ajouté. Retire la carte du cadre avant la suivante' : 'Touche + pour ajouter au lot, la carte pour le détail');
+    showTag(shown);
+    setHint('Double tap ou bouton pour ajouter');
   } else if (r.state === 'tentative') {
     setHint('Analyse…');
   } else {
-    if (tracker.armed) pinned = null;
-    setHint(settings.autoAdd ? 'Place la carte suivante dans le cadre' : 'Place la carte dans le cadre');
+    if (tracker.armed) {
+      pinned = null;
+      hideTag();
+    }
+    setHint('Place la carte dans le cadre');
   }
 }
 
@@ -204,29 +231,26 @@ async function startCamera() {
 
 // ------------------------------------------------------------ Interface
 function wireUi() {
-  $('result-add').addEventListener('click', () => {
-    const id = currentShown();
-    const card = id && state.byId.get(id);
-    if (!card) return;
-    const key = addToLot(card.id, 'manual');
-    feedback('add');
-    toast(`Ajouté : ${card.name} ${card.num} (${priceLabel(card.id, settings.basis)})`, { label: 'Annuler', fn: () => removeFromLot(key) });
+  $('btn-add').addEventListener('click', addCurrent);
+  // Double tap sur l'image de la caméra = ajouter la carte affichée en haut
+  let lastTap = 0;
+  $('stage').addEventListener('pointerup', (e) => {
+    if (e.target.closest('button, .cam-error, .paused')) return;
+    const now = performance.now();
+    if (now - lastTap < 350) {
+      lastTap = 0;
+      addCurrent();
+    } else lastTap = now;
   });
   $('result-thumb').addEventListener('click', () => {
     const card = state.byId.get(currentShown());
     if (card) openDetail(card);
   });
   $('lot-open').addEventListener('click', openLot);
-  const auto = $('auto-add');
-  auto.checked = settings.autoAdd;
-  auto.addEventListener('change', () => {
-    setSetting('autoAdd', auto.checked);
-    tracker?.reset();
-    toast(auto.checked ? 'Ajout automatique activé : chaque nouvelle carte va dans le lot' : 'Ajout automatique désactivé');
-  });
   $('btn-search').addEventListener('click', () =>
     openSearch((card) => {
       pinned = { card, fromNum: null };
+      hideTag();
       display(card, []);
       openDetail(card);
     }),
@@ -260,9 +284,10 @@ function settingChanged(k) {
   if (k === 'basis') {
     refreshResultPrice();
     renderLotBar();
+    const card = state.byId.get(currentShown());
+    if (card && !$('price-tag').hidden) showTag(card);
   }
   if (k === 'debug') $('debug').hidden = !settings.debug;
-  if (k === 'autoAdd') $('auto-add').checked = settings.autoAdd;
 }
 onSettings((k) => settingChanged(k));
 

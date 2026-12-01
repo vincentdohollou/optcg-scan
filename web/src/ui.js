@@ -6,7 +6,7 @@ import {
 import { drawChart, drawSpark } from './chart.js';
 import { escapeHtml, fmtDate, fmtEur, fmtPct, fmtUsd, h, plural, todayEpochDay } from './format.js';
 import {
-  addToLot, archive, archiveLot, deleteArchived, lot, lotCount, onLot, removeFromLot, restoreLot,
+  addToLot, archive, archiveLot, deleteArchived, lot, lotCount, onLot, restoreLot, undoAdd,
   setQty, setSetting, settings,
 } from './store.js';
 
@@ -82,6 +82,7 @@ export function showResult(card, { tentative = false, alts = [], onPickAlt, ambi
   if (!card) {
     box.classList.add('is-empty');
     shownId = null;
+    renderShownPrice();
     return;
   }
   box.classList.remove('is-empty');
@@ -93,7 +94,7 @@ export function showResult(card, { tentative = false, alts = [], onPickAlt, ambi
     img.alt = `${card.name} ${card.num}`;
     $('result-name').textContent = card.name;
     $('result-meta').replaceChildren(...metaChips(card));
-    $('result-price').textContent = priceLabel(card.id, settings.basis);
+    renderShownPrice();
     $('result-sub').textContent = secondaryLine(card.id);
     $('result-delta').textContent = '';
     $('result-spark').innerHTML = '';
@@ -119,8 +120,34 @@ export function showResult(card, { tentative = false, alts = [], onPickAlt, ambi
   );
 }
 export const currentShown = () => shownId;
+/** Source du prix affiché, en clair. */
+export function priceSource(id) {
+  const r = refPrice(id, settings.basis);
+  if (r.eur == null) return '';
+  if (r.source === 'tcg') return settings.basis === 'tcg' ? 'TCGplayer, converti en €' : 'TCGplayer converti (pas de prix Cardmarket)';
+  return `Cardmarket, ${BASES[settings.basis].short}${r.approx ? ', version incertaine' : ''}`;
+}
+
+/** Prix de la carte affichée : bandeau du haut et bouton d'ajout. */
+function renderShownPrice() {
+  const btn = $('btn-add');
+  if (!shownId) {
+    btn.disabled = true;
+    $('add-label').textContent = 'Vise une carte';
+    $('add-price').textContent = '';
+    return;
+  }
+  const card = state.byId.get(shownId);
+  const label = priceLabel(shownId, settings.basis);
+  $('result-price').textContent = label;
+  $('result-src').textContent = priceSource(shownId);
+  btn.disabled = false;
+  $('add-label').textContent = `Ajouter ${card.name}`;
+  $('add-price').textContent = refPrice(shownId, settings.basis).eur == null ? '' : label;
+}
+
 export function refreshResultPrice() {
-  if (shownId) $('result-price').textContent = priceLabel(shownId, settings.basis);
+  renderShownPrice();
 }
 
 // ------------------------------------------------------------ Détail
@@ -229,7 +256,7 @@ function renderDetail(card, onAdd) {
 
 function addFromDetail(card) {
   const key = addToLot(card.id, 'manual');
-  toast(`Ajouté : ${card.name} (${priceLabel(card.id, settings.basis)})`, { label: 'Annuler', fn: () => removeFromLot(key) });
+  toast(`Ajouté : ${card.name} (${priceLabel(card.id, settings.basis)})`, { label: 'Annuler', fn: () => undoAdd(key) });
 }
 
 // ------------------------------------------------------------ Lot
@@ -268,7 +295,7 @@ function renderLot() {
     setSetting('basis', basisSel.value);
     renderLot();
   });
-  const items = [...lot.items].reverse();
+  const items = [...lot.items].sort((a, b) => (b.at || 0) - (a.at || 0));
   fill(body,
     h('div', { class: 'lot-head' },
       h('div', {},
@@ -301,7 +328,7 @@ function renderLot() {
             ),
           );
         }))
-      : h('div', { class: 'empty-state' }, 'Lot vide. Scanne des cartes avec « + » ou active « Auto » pour les ajouter à la suite.'),
+      : h('div', { class: 'empty-state' }, 'Lot vide. Vise une carte, vérifie la version en haut, puis touche « Ajouter » (ou tape deux fois sur l\'image).'),
     h('div', { class: 'btn-row' },
       items.length ? h('button', { class: 'btn', onclick: exportCsv }, 'Exporter (CSV)') : null,
       items.length && navigator.share ? h('button', { class: 'btn', onclick: shareLot }, 'Partager') : null,
@@ -437,7 +464,6 @@ function renderSettings(onChange, info) {
   const m = state.manifest;
   fill(body,
     h('div', { class: 'field' }, h('label', {}, 'Prix de référence', h('small', {}, 'Utilisé en haut, dans le lot et à l\'export')), basisSel),
-    check('autoAdd', 'Ajout automatique au lot', 'Chaque nouvelle carte reconnue est ajoutée. Retire la carte du cadre avant d\'en scanner un 2e exemplaire.'),
     check('vibrate', 'Vibration à la reconnaissance'),
     check('sound', 'Son à l\'ajout au lot'),
     check('debug', 'Afficher les scores (diagnostic)'),

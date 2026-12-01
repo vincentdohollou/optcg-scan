@@ -7,10 +7,14 @@ Appli perso et gratuite pour **scanner des cartes One Piece TCG** et voir tout d
   la variation sur 30 jours et une mini-courbe.
 - Touche la carte pour le **détail** : courbe complète (1 mois à « Tout », depuis février 2024 pour
   TCGplayer), moyennes 1/7/30 jours, prix le plus bas, toutes les versions du même numéro, liens.
-- **Lot** : ajoute chaque carte avec « + », ou active **Auto** et scanne à la suite : le total
-  s'additionne en bas. Export CSV, partage, lots archivés.
+- Le prix s'affiche aussi **en grand directement sur la carte filmée**.
+- **Lot** : vérifie la carte en haut, puis touche le gros bouton **Ajouter** en bas (il affiche le
+  prix) ou **tape deux fois sur l'image**. Rien n'est ajouté sans ton geste, pour qu'une erreur
+  de reconnaissance n'entre jamais dans le lot. La même carte ajoutée deux fois augmente sa
+  quantité ; « Annuler » retire le dernier ajout. Le total s'additionne en bas. Export CSV,
+  partage, lots archivés.
 - Si la reconnaissance hésite entre deux versions (normale / parallèle...), les vignettes
-  « Pas la bonne version ? » permettent de corriger d'un geste (le lot est corrigé aussi).
+  « Pas la bonne version ? » permettent de corriger d'un geste avant d'ajouter.
 - Les cartes **françaises et japonaises** sont reconnues aussi : la reconnaissance se fait sur
   l'illustration.
 
@@ -47,8 +51,8 @@ et elle fonctionne même hors connexion (avec les prix de la dernière mise à j
 ## Conseils de scan
 
 - Cadre la carte dans le rectangle, à plat, sans trop de reflet (la lampe aide en intérieur sombre).
-- En mode **Auto**, retire la carte du cadre une demi-seconde avant d'en présenter une autre
-  identique (sinon elle n'est comptée qu'une fois).
+- Pour plusieurs exemplaires d'une même carte, touche « Ajouter » plusieurs fois, ou règle la
+  quantité dans le lot.
 - Réglages → « Afficher les scores » pour voir le score de reconnaissance en direct.
 
 ## Limites connues

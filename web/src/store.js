@@ -21,7 +21,6 @@ function save(key, v) {
 // ------------------------------------------------------------ Réglages
 const DEFAULTS = {
   basis: 'trend',
-  autoAdd: false,
   vibrate: true,
   sound: true,
   debug: false,
@@ -48,12 +47,27 @@ const changed = () => {
 };
 export const onLot = (fn) => lotListeners.add(fn);
 
-/** Ajoute une carte au lot ; retourne la clé de la ligne (pour pouvoir annuler / corriger). */
+/**
+ * Ajoute un exemplaire d'une carte au lot. Si la carte y est déjà, sa quantité augmente
+ * (une ligne par carte). Retourne la clé de la ligne, pour pouvoir annuler.
+ */
 export function addToLot(cardId, src = 'manual') {
+  const existing = lot.items.find((x) => x.id === cardId);
+  if (existing) {
+    existing.qty += 1;
+    existing.at = Date.now();
+    changed();
+    return existing.key;
+  }
   const key = uid();
   lot.items.push({ key, id: cardId, qty: 1, src, at: Date.now() });
   changed();
   return key;
+}
+/** Annule un ajout : retire un exemplaire (et la ligne s'il n'en reste plus). */
+export function undoAdd(key) {
+  const it = lot.items.find((x) => x.key === key);
+  if (it) setQty(key, it.qty - 1);
 }
 export function removeFromLot(key) {
   const i = lot.items.findIndex((x) => x.key === key);

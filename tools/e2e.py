@@ -63,23 +63,45 @@ with sync_playwright() as p:
     check("€" in price, f"prix affiché : {price!r}")
     page.screenshot(path=f"{OUT}/1-scan.png")
 
-    # Ajout automatique : A puis B doivent s'ajouter au lot
-    page.click("label.switch")
-    page.wait_for_function("() => document.getElementById('lot-count').textContent.startsWith('2')", timeout=30000)
-    check(True, "ajout automatique : 2 cartes dans le lot")
-    time.sleep(2.5)
+    # Prix posé sur la carte filmée + bouton d'ajout actif avec le prix
+    check(page.is_visible("#price-tag"), f"prix sur la carte filmée : {page.inner_text('#price-tag-value')!r}")
+    check(page.is_enabled("#btn-add") and "€" in page.inner_text("#add-price"), f"bouton d'ajout : {page.inner_text('#btn-add')!r}")
+
+    # Ajout volontaire : bouton, puis double tap sur l'image (même carte -> quantité 2, une seule ligne)
+    page.click("#btn-add")
+    page.wait_for_function("() => document.getElementById('lot-count').textContent.startsWith('1 ')", timeout=5000)
+    check(True, "bouton : 1 carte dans le lot")
+    box = page.locator("#stage").bounding_box()
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + 60)
+    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + 60)
+    page.wait_for_function("() => document.getElementById('lot-count').textContent.startsWith('2 ')", timeout=5000)
+    check(True, "double tap : 2 cartes dans le lot")
+    page.screenshot(path=f"{OUT}/2-ajout.png")
+    # Annuler retire un exemplaire
+    page.click("#toast button")
+    page.wait_for_function("() => document.getElementById('lot-count').textContent.startsWith('1 ')", timeout=5000)
+    check(True, "annuler : retour à 1 carte")
+    # Rien n'est ajouté tout seul quand une autre carte passe devant l'objectif
+    page.wait_for_function(
+        "n => document.getElementById('result-name').textContent === n", arg=B["name"], timeout=30000
+    )
     count = page.inner_text("#lot-count")
-    check(count.startswith("2") or count.startswith("3"), f"pas de doublon en rafale : {count!r}")
-    page.screenshot(path=f"{OUT}/2-auto.png")
-    page.click("label.switch")  # désactive
+    check(count.startswith("1 "), f"carte B reconnue sans ajout automatique : {count!r}")
+    page.click("#btn-add")
+    page.wait_for_function("() => document.getElementById('lot-count').textContent.startsWith('2 ')", timeout=5000)
+    page.click("#btn-add")
+    page.wait_for_function("() => document.getElementById('lot-count').textContent.startsWith('3 ')", timeout=5000)
+    check(True, "carte B ajoutée deux fois : 3 cartes")
+    time.sleep(2.6)  # laisse disparaître le message
 
     # Vue du lot
-    time.sleep(2.6)  # laisse disparaître le message
     page.click("#lot-open")
     page.wait_for_selector("#view-lot:not([hidden])")
     time.sleep(0.4)
     total = page.inner_text(".lot-total-big")
     check("€" in total, f"total du lot : {total!r}")
+    lines = page.locator(".lot-items").first.locator(".lot-item").count()
+    check(lines == 2, f"une ligne par carte : {lines} lignes")
     page.screenshot(path=f"{OUT}/3-lot.png")
     page.go_back()
     page.wait_for_selector("#view-lot", state="hidden")

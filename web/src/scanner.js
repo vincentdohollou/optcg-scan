@@ -41,8 +41,8 @@ export class Recognizer {
  *  - aucune  : meilleur score sous le seuil d'affichage (pas de carte dans le cadre)
  *  - tentative : une carte ressort mais pas encore assez sûre
  *  - verrouillée : score très élevé, ou même numéro deux fois de suite au-dessus du seuil
- * "armed" passe à vrai quand le cadre est resté vide un instant : sert à l'ajout automatique
- * pour ne pas compter deux fois la même carte laissée devant l'objectif.
+ * "armed" passe à vrai quand le cadre est resté vide un instant (la carte a été retirée) :
+ * on masque alors le prix posé sur l'image et on oublie la version choisie à la main.
  */
 export class Tracker {
   constructor(byId, getThresholds) {
@@ -93,8 +93,4 @@ export class Tracker {
     return { state: 'locked', best, margin, isNew, alts };
   }
 
-  /** À appeler après un ajout automatique. */
-  consumed() {
-    this.armed = false;
-  }
 }

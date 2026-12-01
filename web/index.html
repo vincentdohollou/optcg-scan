@@ -33,10 +33,10 @@
               <strong id="result-price"></strong>
               <span id="result-delta" class="delta"></span>
             </div>
+            <div class="result-src" id="result-src"></div>
             <div class="result-sub" id="result-sub"></div>
             <svg id="result-spark" class="spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"></svg>
           </div>
-          <button class="btn-add" id="result-add" aria-label="Ajouter au lot">+</button>
         </div>
         <div class="result-alts" id="result-alts" hidden>
           <span id="alts-label">Pas la bonne version ?</span>
@@ -47,7 +47,10 @@
       <!-- Caméra -->
       <main id="stage">
         <video id="video" playsinline muted autoplay></video>
-        <div id="guide" class="guide"><i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i></div>
+        <div id="guide" class="guide">
+          <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
+          <div id="price-tag" class="price-tag" hidden><strong id="price-tag-value"></strong><span id="price-tag-name"></span></div>
+        </div>
         <div id="hint" class="hint">Place la carte dans le cadre</div>
         <div id="paused" class="paused" hidden>En pause, touche pour reprendre</div>
         <div id="cam-error" class="cam-error" hidden></div>
@@ -68,18 +71,19 @@
         <div id="debug" class="debug" hidden></div>
       </main>
 
-      <!-- Lot en cours -->
+      <!-- Ajout au lot (à portée de pouce) et lot en cours -->
       <footer id="lotbar">
+        <button id="btn-add" class="btn-add" disabled>
+          <span class="add-plus" aria-hidden="true">+</span>
+          <span id="add-label" class="add-label">Vise une carte</span>
+          <strong id="add-price" class="add-price"></strong>
+        </button>
         <button id="lot-open" class="lot-open">
           <span class="lot-label">Lot</span>
           <span id="lot-count">0 carte</span>
           <strong id="lot-total">0,00 €</strong>
+          <span class="chev" aria-hidden="true">›</span>
         </button>
-        <label class="switch" title="Ajouter automatiquement chaque nouvelle carte scannée">
-          <input type="checkbox" id="auto-add" />
-          <span class="switch-ui"></span>
-          <span class="switch-label">Auto</span>
-        </label>
       </footer>
     </div>
 
