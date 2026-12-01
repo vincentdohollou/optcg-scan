@@ -1,0 +1,113 @@
+name: Données et déploiement
+
+# Chaque nuit : prix Cardmarket + TCGplayer, historique, index de reconnaissance,
+# puis publication de l'appli sur GitHub Pages. Aussi relancé à chaque modification du code.
+on:
+  schedule:
+    # 03:17 UTC, après la publication du guide des prix Cardmarket (vers 02:45 heure de Paris)
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "Retélécharger TCGplayer même si tcgcsv n'a pas changé"
+        type: boolean
+        default: false
+      recalibrate:
+        description: 'Refaire l’évaluation et la calibration de la reconnaissance'
+        type: boolean
+        default: false
+  push:
+    branches: [main]
+    paths:
+      - 'web/**'
+      - 'shared/**'
+      - 'pipeline/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'vite.config.mjs'
+      - '.github/workflows/update.yml'
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: data
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # onnxruntime-node : inutile de télécharger les binaires CUDA
+      ONNXRUNTIME_NODE_INSTALL: skip
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Dépendances
+        run: npm ci
+
+      - name: Tests
+        run: npm test
+
+      - name: Récupérer la branche data
+        run: bash tools/data-branch.sh pull
+
+      - name: Cache du modèle de reconnaissance
+        uses: actions/cache@v4
+        with:
+          path: web/public/model
+          key: model-${{ hashFiles('pipeline/model-config.json') }}
+
+      - name: Prix du jour (Cardmarket, TCGplayer, change)
+        run: node pipeline/fetch.mjs ${{ inputs.force && '--force' || '' }}
+
+      - name: Historique TCGplayer manquant (archives tcgcsv)
+        continue-on-error: true
+        run: |
+          command -v 7z >/dev/null || (sudo apt-get update -qq && sudo apt-get install -y -qq p7zip-full)
+          node pipeline/backfill-tcg.mjs
+
+      - name: Index de reconnaissance
+        run: node pipeline/embed.mjs
+
+      - name: Évaluation et calibration (une fois par modèle)
+        continue-on-error: true
+        run: |
+          KEY=$(node -e "import('./pipeline/config.mjs').then(m => console.log(m.loadModelConfig().key))")
+          if [ "${{ inputs.recalibrate }}" = "true" ] || [ ! -f "store/calibration/$KEY.json" ]; then
+            node pipeline/eval.mjs --write-calibration
+          else
+            echo "Calibration déjà faite pour le modèle $KEY"
+          fi
+
+      - name: Données de l'appli
+        run: node pipeline/build.mjs
+
+      - name: Sauvegarder la branche data
+        run: bash tools/data-branch.sh push "Données du $(date -u +%F)"
+
+      - name: Construire l'appli
+        run: npm run build
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

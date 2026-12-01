@@ -1,0 +1,13 @@
+node_modules/
+dist/
+.cache/
+# Branche data extraite localement / données de test générées
+store/
+store-fixture/
+fixtures/
+# Fichiers générés pour l'appli (construits par le pipeline)
+web/public/data/
+web/public/model/
+web/public/fixture-img/
+*.tmp-*
+.DS_Store

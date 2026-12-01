@@ -1,0 +1,298 @@
+// Point d'entrée : chargement, caméra, boucle de reconnaissance, câblage de l'interface.
+import { Camera } from './camera.js';
+import { Recognizer, Tracker } from './scanner.js';
+import { loadCatalog, loadManifest, priceLabel, state, url } from './data.js';
+import { addToLot, lot, onSettings, removeFromLot, replaceInLot, setSetting, settings } from './store.js';
+import {
+  currentShown, onViews, openDetail, openLot, openSearch, openSettings, refreshResultPrice,
+  renderLotBar, showResult, toast, viewsOpen,
+} from './ui.js';
+
+const $ = (id) => document.getElementById(id);
+
+// ------------------------------------------------------------ Chargement
+function bootStep(text, progress) {
+  $('boot-step').textContent = text;
+  if (progress != null) $('boot-bar').style.width = `${Math.round(Math.min(1, progress) * 100)}%`;
+}
+function hideBoot() {
+  $('boot').hidden = true;
+}
+
+async function fetchWithProgress(u, onProgress) {
+  const res = await fetch(u);
+  if (!res.ok) throw new Error(`${u} : HTTP ${res.status}`);
+  const total = Number(res.headers.get('content-length')) || 0;
+  if (!res.body || !total) {
+    const b = await res.arrayBuffer();
+    onProgress(1);
+    return b;
+  }
+  const reader = res.body.getReader();
+  const chunks = [];
+  let got = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    got += value.length;
+    onProgress(Math.min(1, got / total));
+  }
+  const out = new Uint8Array(got);
+  let o = 0;
+  for (const c of chunks) {
+    out.set(c, o);
+    o += c.length;
+  }
+  onProgress(1);
+  return out.buffer;
+}
+
+function registerSW() {
+  if (!('serviceWorker' in navigator) || !import.meta.env.PROD) return;
+  navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('Service worker :', e));
+  // Au tout premier lancement la page n'est pas encore servie par le service worker : la
+  // reconnaissance tourne alors sur un seul cœur. Dès l'ouverture suivante elle en utilise plusieurs.
+}
+
+// ------------------------------------------------------------ Reconnaissance
+const camera = new Camera($('video'), $('guide'), $('stage'));
+let recognizer = null;
+let tracker = null;
+let ready = false;
+let paused = false;
+let engineInfo = '';
+let pinned = null; // { card, fromNum } : version choisie à la main pour la carte présente
+let seenNum = null; // numéro de la carte actuellement reconnue
+let lastAuto = null; // dernier ajout automatique { key, num, id }
+let audio = null;
+
+const thresholds = () => {
+  const t = state.manifest.thresholds;
+  const o = Number(settings.showOffset) || 0;
+  return { show: t.show + o, lock: t.lock + o, high: t.high + o, margin: t.margin };
+};
+
+function feedback(kind) {
+  if (settings.vibrate && navigator.vibrate) navigator.vibrate(kind === 'add' ? [20, 40, 20] : 25);
+  if (kind === 'add' && settings.sound) {
+    try {
+      audio ??= new AudioContext();
+      const o = audio.createOscillator();
+      const g = audio.createGain();
+      o.frequency.value = 880;
+      g.gain.setValueAtTime(0.08, audio.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.12);
+      o.connect(g).connect(audio.destination);
+      o.start();
+      o.stop(audio.currentTime + 0.13);
+    } catch {
+      // son indisponible
+    }
+  }
+}
+
+function setHint(text) {
+  $('hint').textContent = text;
+}
+
+function pickAlt(card) {
+  pinned = { card, fromNum: seenNum };
+  display(card, []);
+  if (lastAuto && lastAuto.num === seenNum && lot.items.some((x) => x.key === lastAuto.key)) {
+    replaceInLot(lastAuto.key, card.id);
+    lastAuto.id = card.id;
+    toast(`Version corrigée : ${card.variant || 'normale'} (${priceLabel(card.id, settings.basis)})`);
+  }
+}
+
+function display(card, alts) {
+  showResult(card, { alts: alts.filter((id) => id !== card.id), onPickAlt: pickAlt });
+}
+
+function handle(res) {
+  const r = tracker.update(res.top);
+  const guide = $('guide');
+  guide.classList.toggle('locked', r.state === 'locked');
+  guide.classList.toggle('tentative', r.state === 'tentative');
+  if (settings.debug) {
+    const c = r.best && state.byId.get(r.best.id);
+    $('debug').textContent = `${r.state}  score ${r.best?.score?.toFixed(3) ?? '-'}  marge ${r.margin?.toFixed(3) ?? '-'}\n${c ? `${c.num} ${c.name} ${c.variant}` : ''}\n${res.inferMs.toFixed(0)} ms (total ${res.totalMs.toFixed(0)} ms)`;
+  }
+  if (r.state === 'locked') {
+    const card = state.byId.get(r.best.id);
+    if (!card) return;
+    seenNum = card.num;
+    if (pinned && card.num !== pinned.fromNum && card.num !== pinned.card.num) pinned = null;
+    const shown = pinned?.card || card;
+    const alts = pinned ? [r.best.id, ...r.alts] : r.alts;
+    if (r.isNew && !pinned) feedback('lock');
+    display(shown, alts);
+    if (settings.autoAdd && (tracker.armed || card.num !== lastAuto?.num)) {
+      const key = addToLot(shown.id, 'scan');
+      lastAuto = { key, num: card.num, id: shown.id };
+      tracker.consumed();
+      feedback('add');
+      toast(`Ajouté : ${shown.name} ${shown.num} (${priceLabel(shown.id, settings.basis)})`, { label: 'Annuler', fn: () => removeFromLot(key) });
+    }
+    setHint(settings.autoAdd ? 'Ajouté. Retire la carte du cadre avant la suivante' : 'Touche + pour ajouter au lot, la carte pour le détail');
+  } else if (r.state === 'tentative') {
+    setHint('Analyse…');
+  } else {
+    if (tracker.armed) pinned = null;
+    setHint(settings.autoAdd ? 'Place la carte suivante dans le cadre' : 'Place la carte dans le cadre');
+  }
+}
+
+const canScan = () => ready && !paused && !viewsOpen() && camera.alive && document.visibilityState === 'visible';
+
+async function tick() {
+  if (!canScan()) {
+    setTimeout(tick, 250);
+    return;
+  }
+  const t0 = performance.now();
+  const img = camera.grab(state.manifest.model);
+  if (img) {
+    try {
+      handle(await recognizer.query(img));
+    } catch (e) {
+      console.error(e);
+    }
+  }
+  // ~8 analyses par seconde au maximum : inutile d'aller plus vite, et ça ménage la batterie.
+  const wait = Math.max(0, 120 - (performance.now() - t0));
+  setTimeout(() => requestAnimationFrame(tick), wait);
+}
+
+async function startCamera() {
+  const err = $('cam-error');
+  try {
+    await camera.start();
+    err.hidden = true;
+    $('btn-torch').hidden = !camera.torchSupported;
+  } catch (e) {
+    const denied = e?.name === 'NotAllowedError' || e?.name === 'SecurityError';
+    err.replaceChildren(
+      Object.assign(document.createElement('strong'), { textContent: denied ? 'Accès à la caméra refusé' : 'Caméra indisponible' }),
+      Object.assign(document.createElement('span'), {
+        textContent: denied
+          ? "Autorise la caméra pour ce site dans les réglages du navigateur, puis réessaie. La recherche manuelle reste disponible."
+          : `${e?.message || e}. La recherche manuelle reste disponible.`,
+      }),
+      Object.assign(document.createElement('button'), { className: 'btn primary', textContent: 'Réessayer', onclick: startCamera }),
+    );
+    err.hidden = false;
+  }
+}
+
+// ------------------------------------------------------------ Interface
+function wireUi() {
+  $('result-add').addEventListener('click', () => {
+    const id = currentShown();
+    const card = id && state.byId.get(id);
+    if (!card) return;
+    const key = addToLot(card.id, 'manual');
+    feedback('add');
+    toast(`Ajouté : ${card.name} ${card.num} (${priceLabel(card.id, settings.basis)})`, { label: 'Annuler', fn: () => removeFromLot(key) });
+  });
+  $('result-thumb').addEventListener('click', () => {
+    const card = state.byId.get(currentShown());
+    if (card) openDetail(card);
+  });
+  $('lot-open').addEventListener('click', openLot);
+  const auto = $('auto-add');
+  auto.checked = settings.autoAdd;
+  auto.addEventListener('change', () => {
+    setSetting('autoAdd', auto.checked);
+    tracker?.reset();
+    toast(auto.checked ? 'Ajout automatique activé : chaque nouvelle carte va dans le lot' : 'Ajout automatique désactivé');
+  });
+  $('btn-search').addEventListener('click', () =>
+    openSearch((card) => {
+      pinned = { card, fromNum: null };
+      display(card, []);
+      openDetail(card);
+    }),
+  );
+  $('btn-settings').addEventListener('click', () => openSettings({ onChange: settingChanged, info: () => engineInfo }));
+  $('btn-pause').addEventListener('click', () => setPaused(!paused));
+  $('paused').addEventListener('click', () => setPaused(false));
+  $('btn-torch').addEventListener('click', async () => {
+    try {
+      await camera.setTorch(!camera.torch);
+      $('btn-torch').classList.toggle('on', camera.torch);
+    } catch {
+      toast('Lampe indisponible');
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && ready && !camera.alive) startCamera();
+  });
+  $('debug').hidden = !settings.debug;
+  onViews(() => tracker?.reset());
+  renderLotBar();
+}
+
+function setPaused(p) {
+  paused = p;
+  $('paused').hidden = !p;
+  $('btn-pause').classList.toggle('on', p);
+}
+
+function settingChanged(k) {
+  if (k === 'basis') {
+    refreshResultPrice();
+    renderLotBar();
+  }
+  if (k === 'debug') $('debug').hidden = !settings.debug;
+  if (k === 'autoAdd') $('auto-add').checked = settings.autoAdd;
+}
+onSettings((k) => settingChanged(k));
+
+// ------------------------------------------------------------ Démarrage
+async function boot() {
+  registerSW();
+  wireUi();
+  try {
+    bootStep('Chargement des données…', 0.03);
+    await loadManifest();
+    await loadCatalog();
+    renderLotBar();
+  } catch (e) {
+    $('boot').classList.add('error');
+    bootStep(`Impossible de charger les données : ${e.message}`);
+    $('boot-note').textContent = 'Vérifie ta connexion puis recharge la page.';
+    return;
+  }
+  const m = state.manifest;
+  try {
+    if (!m.files.index) throw new Error("l'index de reconnaissance n'est pas encore construit");
+    const prog = { model: 0, index: 0 };
+    const upd = () => bootStep('Téléchargement du modèle de reconnaissance…', 0.05 + 0.85 * (0.85 * prog.model + 0.15 * prog.index));
+    const [model, index] = await Promise.all([
+      fetchWithProgress(url(m.model.file), (p) => { prog.model = p; upd(); }),
+      fetchWithProgress(url(m.files.index), (p) => { prog.index = p; upd(); }),
+    ]);
+    bootStep('Préparation de la reconnaissance…', 0.93);
+    recognizer = new Recognizer();
+    const init = await recognizer.init({ cfg: m.model, model, index });
+    engineInfo = `${init.count} cartes indexées, ${init.threads} fil(s), 1re analyse ${Math.round(init.warmupMs)} ms`;
+    tracker = new Tracker(state.byId, thresholds);
+    ready = true;
+  } catch (e) {
+    console.error(e);
+    toast(`Reconnaissance indisponible : ${e.message}. La recherche manuelle fonctionne.`);
+  }
+  bootStep('Ouverture de la caméra…', 1);
+  hideBoot();
+  if (ready) {
+    await startCamera();
+    tick();
+  } else {
+    $('cam-error').hidden = false;
+    $('cam-error').textContent = 'Reconnaissance indisponible pour le moment. Utilise la recherche (loupe).';
+  }
+}
+
+boot();

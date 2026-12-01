@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0f1115" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="OP Scan" />
+    <title>OP Scan</title>
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="icon" type="image/png" href="./icons/favicon.png" />
+    <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png" />
+    <link rel="stylesheet" href="./src/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <!-- Carte reconnue (en haut) -->
+      <header id="result" class="result is-empty" aria-live="polite">
+        <div class="result-empty">
+          <strong>Vise une carte</strong>
+          <span>La carte reconnue et son prix s'affichent ici.</span>
+        </div>
+        <div class="result-card">
+          <button class="result-thumb" id="result-thumb" aria-label="Voir le détail de la carte">
+            <img id="result-img" alt="" />
+          </button>
+          <div class="result-info">
+            <div class="result-title"><span id="result-name"></span></div>
+            <div class="result-meta" id="result-meta"></div>
+            <div class="result-price">
+              <strong id="result-price"></strong>
+              <span id="result-delta" class="delta"></span>
+            </div>
+            <div class="result-sub" id="result-sub"></div>
+            <svg id="result-spark" class="spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"></svg>
+          </div>
+          <button class="btn-add" id="result-add" aria-label="Ajouter au lot">+</button>
+        </div>
+        <div class="result-alts" id="result-alts" hidden>
+          <span>Pas la bonne version ?</span>
+          <div class="alts-list" id="alts-list"></div>
+        </div>
+      </header>
+
+      <!-- Caméra -->
+      <main id="stage">
+        <video id="video" playsinline muted autoplay></video>
+        <div id="guide" class="guide"><i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i></div>
+        <div id="hint" class="hint">Place la carte dans le cadre</div>
+        <div id="paused" class="paused" hidden>En pause, touche pour reprendre</div>
+        <div id="cam-error" class="cam-error" hidden></div>
+        <div class="stage-tools">
+          <button id="btn-search" class="tool" aria-label="Rechercher une carte">
+            <svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>
+          </button>
+          <button id="btn-torch" class="tool" aria-label="Lampe" hidden>
+            <svg viewBox="0 0 24 24"><path d="M8 2h8l-1 6H9z"/><path d="M9 8h6v4l-1.5 10h-3L9 12z"/></svg>
+          </button>
+          <button id="btn-pause" class="tool" aria-label="Pause">
+            <svg viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></svg>
+          </button>
+          <button id="btn-settings" class="tool" aria-label="Réglages">
+            <svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/></svg>
+          </button>
+        </div>
+        <div id="debug" class="debug" hidden></div>
+      </main>
+
+      <!-- Lot en cours -->
+      <footer id="lotbar">
+        <button id="lot-open" class="lot-open">
+          <span class="lot-label">Lot</span>
+          <span id="lot-count">0 carte</span>
+          <strong id="lot-total">0,00 €</strong>
+        </button>
+        <label class="switch" title="Ajouter automatiquement chaque nouvelle carte scannée">
+          <input type="checkbox" id="auto-add" />
+          <span class="switch-ui"></span>
+          <span class="switch-label">Auto</span>
+        </label>
+      </footer>
+    </div>
+
+    <!-- Détail d'une carte -->
+    <section id="view-detail" class="view" hidden>
+      <div class="view-head">
+        <button class="back" data-close aria-label="Fermer">‹</button>
+        <h2 id="detail-title">Carte</h2>
+      </div>
+      <div class="view-body" id="detail-body"></div>
+    </section>
+
+    <!-- Lot -->
+    <section id="view-lot" class="view" hidden>
+      <div class="view-head">
+        <button class="back" data-close aria-label="Fermer">‹</button>
+        <h2>Lot en cours</h2>
+      </div>
+      <div class="view-body" id="lot-body"></div>
+    </section>
+
+    <!-- Recherche -->
+    <section id="view-search" class="view" hidden>
+      <div class="view-head">
+        <button class="back" data-close aria-label="Fermer">‹</button>
+        <input id="search-input" type="search" placeholder="Nom ou numéro (ex. OP01-120, Shanks)" autocomplete="off" />
+      </div>
+      <div class="view-body" id="search-body"></div>
+    </section>
+
+    <!-- Réglages -->
+    <section id="view-settings" class="view" hidden>
+      <div class="view-head">
+        <button class="back" data-close aria-label="Fermer">‹</button>
+        <h2>Réglages</h2>
+      </div>
+      <div class="view-body" id="settings-body"></div>
+    </section>
+
+    <div id="toast" class="toast" hidden></div>
+
+    <!-- Chargement -->
+    <div id="boot" class="boot">
+      <div class="boot-card">
+        <img src="./icons/icon-192.png" alt="" width="72" height="72" />
+        <h1>OP Scan</h1>
+        <p id="boot-step">Démarrage…</p>
+        <div class="bar"><div id="boot-bar"></div></div>
+        <p class="boot-note" id="boot-note">Le premier lancement télécharge le modèle de reconnaissance (environ 40 Mo). Ensuite tout est en cache.</p>
+      </div>
+    </div>
+
+    <script type="module" src="./src/main.js"></script>
+  </body>
+</html>

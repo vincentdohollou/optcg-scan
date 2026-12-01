@@ -1,0 +1,5 @@
+{
+  "_aide": "Corrections manuelles du rapprochement TCGplayer -> Cardmarket. 'expansions' : idExpansion Cardmarket -> 'west' ou 'jp'. 'products' : id produit TCGplayer -> { 'west': idProduct Cardmarket ou null, 'jp': idProduct Cardmarket ou null }. Les identifiants se trouvent dans store/reports/matching.md (branche data) et dans l'URL des produits.",
+  "expansions": {},
+  "products": {}
+}

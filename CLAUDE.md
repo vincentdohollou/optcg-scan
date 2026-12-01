@@ -1,0 +1,69 @@
+# OP Scan : contexte pour Claude
+
+Appli personnelle et gratuite de Vincent : on vise une carte **One Piece TCG** avec le téléphone,
+la carte reconnue s'affiche en haut avec son prix (Cardmarket €, TCGplayer $), sa tendance et sa
+courbe ; un **lot** additionne les cartes scannées à la suite pour connaître la valeur d'un ensemble.
+
+## Architecture
+
+```
+GitHub Actions (chaque nuit, .github/workflows/update.yml)
+  pipeline/fetch.mjs        prix TCGplayer (tcgcsv.com, cat. 68) + Cardmarket (fichiers publics, jeu 18) + change USD/EUR
+  pipeline/backfill-tcg.mjs historique TCGplayer depuis 2024-02 (archives tcgcsv), idempotent
+  pipeline/embed.mjs        vecteurs de reconnaissance des nouvelles cartes (DINOv2-small int8, onnxruntime-node)
+  pipeline/eval.mjs         évaluation sur photos simulées + calibration des seuils (1 fois par modèle)
+  pipeline/build.mjs        rapprochement TCGplayer <-> Cardmarket, fichiers servis à l'appli
+        │                   (web/public/data : catalog.json, prices.json, history/NN.json, index.bin, manifest.json)
+        ├─ branche `data`   données persistantes (snapshots/, embeddings/, latest/, reports/), 1 commit forcé
+        └─ GitHub Pages     appli statique (Vite) + modèle ONNX + données
+
+Appli (web/, PWA, tout tourne dans le téléphone)
+  camera.js   flux caméra, cadre de visée au format carte, découpe de la zone
+  worker.js   onnxruntime-web (WASM) + recherche des plus proches voisins dans index.bin
+  scanner.js  verrouillage d'une carte (seuils show/lock/high/margin), réarmement pour l'ajout auto
+  ui.js       bandeau du haut, détail + courbe (chart.js), lot, recherche, réglages
+  sw.js       hors ligne + en-têtes COOP/COEP (multi-cœur pour l'inférence)
+shared/       code commun Node / navigateur : prétraitement, pooling, format d'index
+```
+
+## Règles importantes
+
+- **Le prétraitement doit rester identique** entre `pipeline/lib/image-node.mjs` (galerie) et
+  `web/src/camera.js` (caméra) : même marge intérieure (`inset`), même taille, même normalisation
+  (`shared/preprocess.js`). Toute modification qui change les vecteurs doit incrémenter
+  `PREPROCESS_VERSION` dans `pipeline/config.mjs` (la clé du modèle change, l'index est recalculé).
+- Changer de modèle : éditer `pipeline/model-config.json`. La clé dérivée change, l'index et la
+  calibration sont refaits automatiquement au prochain passage de la CI.
+- **tcgcsv** : User-Agent identifiable obligatoire (`USER_AGENT`), une mise à jour par 24 h max,
+  ~100 ms entre requêtes, ne jamais retélécharger une archive déjà traitée, jamais d'appel depuis
+  le navigateur. **Cardmarket** : uniquement les fichiers publics `downloads.s3.cardmarket.com`
+  (le site lui-même bloque les robots, ne pas le scraper).
+- Le rapprochement Cardmarket est heuristique (les fichiers publics n'indiquent pas la version
+  normale / parallèle / SP, et chaque extension a une jumelle japonaise). Rapport :
+  `store/reports/matching.md` sur la branche `data`. Corrections : `pipeline/overrides.json`.
+- Interface et textes en **français**. Pas de tiret cadratin dans les textes affichés ou
+  rédigés pour Vincent (virgules, deux-points ou parenthèses à la place).
+- Commentaires de code en français.
+
+## Commandes
+
+```bash
+npm ci                      # .npmrc saute le téléchargement CUDA d'onnxruntime-node
+npm test                    # tests unitaires du pipeline (node:test)
+npm run dev:fixtures        # données factices + modèle de test minuscule (hors ligne)
+npm run dev                 # appli en local (http://localhost:5173)
+npm run build && npx vite preview --port 4173 &   # version de production
+npm run e2e                 # test de bout en bout dans Chrome avec fausse caméra (Playwright Python)
+STORE_DIR=store node pipeline/fetch.mjs           # données réelles (nécessite l'accès réseau)
+```
+
+Variables utiles : `STORE_DIR` (données persistantes), `MODEL_CONFIG` (autre config de modèle),
+`IMG_SOURCE` (images locales au lieu du CDN TCGplayer), `IMG_BASE` (URL des images dans l'appli),
+`EMBED_LIMIT` (limiter le nombre de vecteurs calculés).
+
+## Où regarder en cas de problème
+
+- Résumé de chaque exécution : onglet Actions, page du run (résumé du job).
+- Qualité de reconnaissance : `reports/eval.md` (branche `data`), relancer avec
+  « Run workflow » + `recalibrate`.
+- Réglage `Afficher les scores` dans l'appli : score, marge, temps d'inférence en direct.

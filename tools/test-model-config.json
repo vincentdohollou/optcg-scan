@@ -1,0 +1,17 @@
+{
+  "name": "Modèle de test (plan de couleurs)",
+  "url": null,
+  "file": "test-model.onnx",
+  "inputW": 224,
+  "inputH": 224,
+  "inset": 0.04,
+  "pooling": "pooler",
+  "mean": [0.485, 0.456, 0.406],
+  "std": [0.229, 0.224, 0.225],
+  "thresholds": {
+    "show": 0.6,
+    "lock": 0.7,
+    "high": 0.85,
+    "margin": 0.02
+  }
+}

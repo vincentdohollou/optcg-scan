@@ -1,0 +1,33 @@
+{
+  "name": "optcg-scan",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Scanner de cartes One Piece TCG avec prix Cardmarket / TCGplayer, courbes et lot",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "preview": "vite preview",
+    "test": "node --test pipeline/test/*.test.mjs",
+    "data:fetch": "node pipeline/fetch.mjs",
+    "data:embed": "node pipeline/embed.mjs",
+    "data:build": "node pipeline/build.mjs",
+    "data:backfill": "node pipeline/backfill-tcg.mjs",
+    "data:eval": "node pipeline/eval.mjs",
+    "fixtures": "node tools/make-fixtures.mjs",
+    "icons": "node tools/make-icons.mjs",
+    "dev:fixtures": "bash tools/dev-setup.sh",
+    "e2e": "python3 tools/make-fakecam.py && python3 tools/e2e.py"
+  },
+  "dependencies": {
+    "onnxruntime-web": "1.31.1"
+  },
+  "devDependencies": {
+    "onnxruntime-node": "1.31.1",
+    "sharp": "^0.35.6",
+    "vite": "^8.4.0"
+  }
+}
