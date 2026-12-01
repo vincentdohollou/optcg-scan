@@ -1,7 +1,7 @@
 // Point d'entrée : chargement, caméra, boucle de reconnaissance, câblage de l'interface.
 import { Camera } from './camera.js';
 import { Recognizer, Tracker } from './scanner.js';
-import { loadCatalog, loadManifest, priceLabel, state, url } from './data.js';
+import { loadCatalog, loadManifest, priceLabel, refPrice, state, url } from './data.js';
 import { addToLot, lot, onSettings, removeFromLot, replaceInLot, setSetting, settings } from './store.js';
 import {
   currentShown, onViews, openDetail, openLot, openSearch, openSettings, refreshResultPrice,
@@ -106,8 +106,24 @@ function pickAlt(card) {
   }
 }
 
-function display(card, alts) {
-  showResult(card, { alts: alts.filter((id) => id !== card.id), onPickAlt: pickAlt });
+function display(card, alts, ambiguous = false) {
+  showResult(card, { alts: alts.filter((id) => id !== card.id), onPickAlt: pickAlt, ambiguous });
+}
+
+/**
+ * Versions à l'illustration identique (tampon Finalist / Participant, Judge Pack, réimpression...) :
+ * leurs scores sont quasi égaux et l'image ne permet pas de trancher. On affiche alors la version
+ * la moins chère, en général la plus courante (et une estimation prudente), et on propose les
+ * autres en vignettes.
+ */
+const SAME_ART_DELTA = 0.02;
+function preferCommon(best, top) {
+  const card = state.byId.get(best.id);
+  const twins = top.filter((t) => t.score >= best.score - SAME_ART_DELTA && state.byId.get(t.id)?.num === card.num);
+  if (twins.length < 2) return { card, ambiguous: false };
+  const price = (id) => refPrice(id, settings.basis).eur ?? Infinity;
+  const cheapest = twins.reduce((a, b) => (price(b.id) < price(a.id) ? b : a));
+  return { card: state.byId.get(cheapest.id), ambiguous: true };
 }
 
 function handle(res) {
@@ -120,14 +136,14 @@ function handle(res) {
     $('debug').textContent = `${r.state}  score ${r.best?.score?.toFixed(3) ?? '-'}  marge ${r.margin?.toFixed(3) ?? '-'}\n${c ? `${c.num} ${c.name} ${c.variant}` : ''}\n${res.inferMs.toFixed(0)} ms (total ${res.totalMs.toFixed(0)} ms)`;
   }
   if (r.state === 'locked') {
-    const card = state.byId.get(r.best.id);
-    if (!card) return;
+    if (!state.byId.get(r.best.id)) return;
+    const { card, ambiguous } = preferCommon(r.best, res.top);
     seenNum = card.num;
     if (pinned && card.num !== pinned.fromNum && card.num !== pinned.card.num) pinned = null;
     const shown = pinned?.card || card;
-    const alts = pinned ? [r.best.id, ...r.alts] : r.alts;
+    const alts = [r.best.id, ...r.alts];
     if (r.isNew && !pinned) feedback('lock');
-    display(shown, alts);
+    display(shown, alts, ambiguous && !pinned);
     if (settings.autoAdd && (tracker.armed || card.num !== lastAuto?.num)) {
       const key = addToLot(shown.id, 'scan');
       lastAuto = { key, num: card.num, id: shown.id };

@@ -181,6 +181,9 @@ async function main() {
   }
 
   // ------------------------------------------------ Seuils suggérés
+  // Les photos simulées sont plus "propres" que de vraies photos (pochettes, reflets holo,
+  // éclairage) : on place les seuils plutôt du côté permissif et on compte sur la marge et la
+  // confirmation sur deux analyses successives pour éviter les erreurs.
   const n = pos.length;
   const acc = pos.filter((p) => p.ok).length / n;
   const accNum = pos.filter((p) => p.sameNum).length / n;
@@ -188,30 +191,31 @@ async function main() {
   const negP99 = pct(neg, 0.99);
   const negMax = Math.max(...neg);
   const posScores = pos.map((p) => p.score);
-  // "show" : au-dessus du bruit de fond
-  const show = +Math.max(negP99 + 0.02, pct(posScores, 0.02) ?? 0).toFixed(3);
-  // "lock" : plus petit seuil au-dessus duquel >= 98 % des réponses ont le bon numéro
+  const posP5 = pct(posScores, 0.05);
+  const posP10 = pct(posScores, 0.1);
+  const posMed = pct(posScores, 0.5);
   const precisionAbove = (s, key) => {
     const sel = pos.filter((p) => p.score >= s);
     return sel.length ? sel.filter((p) => p[key]).length / sel.length : 1;
   };
-  let lock = show;
-  for (let s = show; s < 1; s += 0.005) {
-    if (precisionAbove(s, 'sameNum') >= 0.98) {
-      lock = s;
-      break;
-    }
-  }
-  let high = lock;
-  for (let s = lock; s < 1; s += 0.005) {
-    if (precisionAbove(s, 'sameNum') >= 0.995) {
-      high = s;
-      break;
-    }
-  }
+  const firstAbove = (from, to, key, target) => {
+    for (let s = from; s < to; s += 0.005) if (precisionAbove(s, key) >= target) return s;
+    return to;
+  };
+  // "show" : nettement au-dessus du fond, bien en dessous des vraies cartes
+  const show = Math.max(negMax + 0.03, negP99 + 0.3 * (posP5 - negP99));
+  // "lock" (deux analyses d'accord) : précision >= 97 % sur le numéro, sans exiger plus que p10
+  const lock = Math.max(show + 0.03, Math.min(firstAbove(show, 1, 'sameNum', 0.97), posP10));
+  // "high" (une seule analyse suffit) : précision >= 99,5 %, sans exiger plus que la médiane
+  const high = Math.max(lock + 0.04, Math.min(firstAbove(lock, 1, 'sameNum', 0.995), posMed));
   const wrongMargins = pos.filter((p) => !p.sameNum).map((p) => p.margin);
-  const margin = +Math.min(0.08, Math.max(0.015, pct(wrongMargins, 0.9) ?? 0.03)).toFixed(3);
-  const thresholds = { show, lock: +Math.max(lock, show + 0.03).toFixed(3), high: +Math.max(high, lock + 0.05).toFixed(3), margin };
+  const margin = Math.min(0.06, Math.max(0.015, pct(wrongMargins, 0.9) ?? 0.03));
+  const r3 = (x) => +x.toFixed(3);
+  const thresholds = { show: r3(show), lock: r3(lock), high: r3(high), margin: r3(margin) };
+  const table = [0.5, 0.55, 0.6, 0.65, 0.7, 0.75, 0.8, 0.85, 0.9].map((s) => {
+    const sel = pos.filter((p) => p.score >= s);
+    return `| ${s.toFixed(2)} | ${((100 * sel.length) / n).toFixed(1)} % | ${(100 * precisionAbove(s, 'sameNum')).toFixed(1)} % | ${(100 * precisionAbove(s, 'ok')).toFixed(1)} % | ${((100 * neg.filter((x) => x >= s).length) / neg.length).toFixed(1)} % |`;
+  });
 
   const lines = [
     `### Évaluation de la reconnaissance (${cfg.name}, clé ${cfg.key})`,
@@ -220,6 +224,10 @@ async function main() {
     `- Temps moyen d'inférence (CPU du runner) : ${(ms / runs).toFixed(0)} ms`,
     `- Scores bonne carte : p5 ${f3(pct(posScores, 0.05))}, médiane ${f3(pct(posScores, 0.5))} ; sans carte : médiane ${f3(pct(neg, 0.5))}, p99 ${f3(negP99)}, max ${f3(negMax)}`,
     `- Seuils suggérés : ${JSON.stringify(thresholds)}`,
+    '',
+    '| seuil | photos au-dessus | bon numéro | bonne version | fonds au-dessus |',
+    '|---|---|---|---|---|',
+    ...table,
     '',
     '| carte attendue | carte trouvée | score | type d\'erreur |',
     '|---|---|---|---|',

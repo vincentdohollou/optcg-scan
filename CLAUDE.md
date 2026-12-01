@@ -13,6 +13,7 @@ GitHub Actions (chaque nuit, .github/workflows/update.yml)
   pipeline/embed.mjs        vecteurs de reconnaissance des nouvelles cartes (DINOv2-small int8, onnxruntime-node)
   pipeline/eval.mjs         évaluation sur photos simulées + calibration des seuils (1 fois par modèle)
   pipeline/build.mjs        rapprochement TCGplayer <-> Cardmarket, fichiers servis à l'appli
+  tools/check-web-runtime.mjs  le modèle tourne-t-il à l'identique dans onnxruntime-web ? (bloque le déploiement sinon)
         │                   (web/public/data : catalog.json, prices.json, history/NN.json, index.bin, manifest.json)
         ├─ branche `data`   données persistantes (snapshots/, embeddings/, latest/, reports/), 1 commit forcé
         └─ GitHub Pages     appli statique (Vite) + modèle ONNX + données

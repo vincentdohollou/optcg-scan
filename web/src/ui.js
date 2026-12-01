@@ -77,7 +77,7 @@ function deltaEl(target, ch) {
 }
 
 let shownId = null;
-export function showResult(card, { tentative = false, alts = [], onPickAlt } = {}) {
+export function showResult(card, { tentative = false, alts = [], onPickAlt, ambiguous = false } = {}) {
   const box = $('result');
   if (!card) {
     box.classList.add('is-empty');
@@ -107,6 +107,8 @@ export function showResult(card, { tentative = false, alts = [], onPickAlt } = {
   }
   const altBox = $('result-alts');
   const list = $('alts-list');
+  $('alts-label').textContent = ambiguous ? 'Même illustration, vérifie la version :' : 'Pas la bonne version ?';
+  altBox.classList.toggle('ambiguous', ambiguous);
   const altCards = alts.map((id) => state.byId.get(id)).filter(Boolean);
   altBox.hidden = !altCards.length;
   list.replaceChildren(

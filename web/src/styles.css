@@ -74,6 +74,7 @@ input, select { font: inherit; color: inherit; }
 .btn-add:active { transform: scale(0.95); }
 .result.tentative .result-card { opacity: 0.55; }
 .result-alts { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
+.result-alts.ambiguous > span { color: var(--accent); font-weight: 600; }
 .alts-list { display: flex; gap: 6px; overflow-x: auto; }
 .alt { flex: none; width: 34px; aspect-ratio: 63 / 88; border-radius: 3px; overflow: hidden; outline: 2px solid transparent; background: var(--surface-2); }
 .alt img { width: 100%; height: 100%; object-fit: cover; display: block; }

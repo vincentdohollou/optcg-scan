@@ -104,6 +104,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Contrôle du modèle dans le moteur du navigateur
+        run: node tools/check-web-runtime.mjs
+
       - name: Construire l'appli
         run: npm run build
 
