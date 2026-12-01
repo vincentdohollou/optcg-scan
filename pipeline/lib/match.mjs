@@ -90,11 +90,17 @@ export function matchCatalog({ tcgCards, tcgGroups, cmProducts, cmEur, fx, overr
   // --- 1. Groupe TCGplayer le plus proche de chaque extension
   const exps = new Map();
   for (const [e, nums] of numsC) {
+    // Groupe le plus proche au sens de Jaccard : départage un set principal et ses cartes
+    // "Release Event" (mêmes numéros, mais 75 cartes seulement).
     let best = null;
     let bestOv = 0;
+    let bestJ = 0;
     for (const [g, gn] of numsT) {
       const ov = overlap(nums, gn);
-      if (ov > bestOv) {
+      if (!ov) continue;
+      const jac = ov / (nums.size + gn.size - ov);
+      if (jac > bestJ) {
+        bestJ = jac;
         bestOv = ov;
         best = g;
       }
@@ -185,6 +191,14 @@ export function matchCatalog({ tcgCards, tcgGroups, cmProducts, cmEur, fx, overr
       voteA += (a.priceGap > b.priceGap ? 1 : -1) * 1.2;
       reasons.push('prix');
     }
+    // Depuis les sorties mondiales simultanées (2026), les deux extensions sortent le même
+    // jour : la version japonaise est en général créée après l'occidentale sur Cardmarket.
+    const ta = Date.parse(a.firstAdded || '');
+    const tb = Date.parse(b.firstAdded || '');
+    if (!reasons.includes('dates') && Number.isFinite(ta) && Number.isFinite(tb) && Math.abs(ta - tb) >= 3 * DAY) {
+      voteA += ta > tb ? 0.5 : -0.5;
+      reasons.push('ordre de création');
+    }
     if (voteA !== 0) {
       const jp = voteA > 0 ? a : b;
       jp.region = 'jp';
@@ -267,7 +281,8 @@ export function matchCatalog({ tcgCards, tcgGroups, cmProducts, cmEur, fx, overr
           let k = 2 * (1 - Math.min(1, af / 0.5));
           const eur = cmEur(c.id);
           if (t.usd > 0 && eur > 0) k += (1.2 * Math.min(logRatio(eur, t.usd, fx), 2.5)) / 2.5;
-          else k += 0.4;
+          else if (eur > 0) k += 0.4;
+          else k += 0.8; // produit sans aucun prix : on préfère un équivalent qui en a un
           if (af >= 0.2) k += (0.6 * Math.min(Math.abs(rankT.get(t.id) - rankC.get(c.id)), 2)) / 2;
           else k += 0.3;
           return k;
@@ -303,6 +318,28 @@ export function matchCatalog({ tcgCards, tcgGroups, cmProducts, cmEur, fx, overr
       });
       for (const t of tList) stats[region][byTcg.get(t.id)?.[region]?.q || 0]++;
     }
+  }
+
+  // --- 3 bis. Garde-fou sur les prix : un écart énorme entre € et $ trahit presque toujours
+  // une mauvaise version (promos rares listées différemment sur les deux sites).
+  //  - écart > x10 : on retire le rapprochement (l'appli affichera le prix TCGplayer converti)
+  //  - écart > x4  : le rapprochement est marqué incertain (≈ dans l'appli)
+  const usdById = new Map(tcgCards.map((t) => [t.id, t.usd]));
+  for (const [tid, m] of byTcg) {
+    for (const region of ['west', 'jp']) {
+      const x = m[region];
+      if (!x) continue;
+      const usd = usdById.get(tid);
+      const eur = cmEur(x.id);
+      if (!(usd >= 5 && eur > 0)) continue;
+      const r = Math.abs(Math.log(eur / (usd * fx)));
+      if (region === 'west' && r > Math.log(10) && x.q <= 2) m[region] = null;
+      else if (r > Math.log(4)) x.q = Math.min(x.q, 1);
+    }
+  }
+  for (const region of ['west', 'jp']) {
+    stats[region] = [0, 0, 0, 0];
+    for (const t of tcgCards) if (t.num) stats[region][byTcg.get(t.id)?.[region]?.q || 0]++;
   }
 
   // --- 4. Corrections manuelles produit par produit

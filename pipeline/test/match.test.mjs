@@ -93,3 +93,20 @@ test('corrections manuelles prioritaires', () => {
   assert.equal(byTcg.get(target).west.id, 123456);
   assert.equal(expansions.find((e) => e.exp === 5230).region, 'jp');
 });
+
+test('garde-fou : un écart de prix énorme retire ou signale le rapprochement', () => {
+  const day = Date.parse('2024-01-01T00:00:00Z');
+  const tcgGroups = [{ groupId: 1, publishedOn: '2024-01-01T00:00:00' }];
+  const tcgCards = [
+    { id: 1, num: 'P-100', group: 1, usd: 1000 }, // promo rare
+    { id: 2, num: 'P-101', group: 1, usd: 100 },
+  ];
+  const cmProducts = [
+    { id: 10, num: 'P-100', exp: 9, added: day }, // produit à 5 € : sûrement une autre version
+    { id: 11, num: 'P-101', exp: 9, added: day }, // produit à 20 € : écart x5, incertain
+  ];
+  const eur = { 10: 5, 11: 20 };
+  const { byTcg } = matchCatalog({ tcgCards, tcgGroups, cmProducts, cmEur: (id) => eur[id], fx: 1 });
+  assert.equal(byTcg.get(1).west, null);
+  assert.equal(byTcg.get(2).west.q, 1);
+});
