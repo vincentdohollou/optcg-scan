@@ -15,9 +15,14 @@ Appli perso et gratuite pour **scanner des cartes One Piece TCG** et voir tout d
   partage, lots archivés.
 - Si la reconnaissance hésite entre deux versions (normale / parallèle...), les vignettes
   « Pas la bonne version ? » permettent de corriger d'un geste avant d'ajouter.
-- **Ma collection** : depuis le lot, « Ranger dans ma collection » (ou « + Ma collection » sur la
-  fiche d'une carte). Valeur totale au prix du jour et son évolution sur 30 jours, tri, filtre,
-  quantités. Une carte déjà possédée est signalée en haut quand tu la scannes (✓ ×2).
+- **Ma collection, vue portefeuille** (comme un portefeuille d'actions) : valeur totale, gain ou
+  perte en € et en % sur 1 jour, 7 jours, 1 mois, 3 mois, 1 an ou depuis le début, courbe de la
+  valeur, plus fortes hausses et baisses, et la variation de chaque carte. On la remplit depuis le
+  lot (« Ranger dans ma collection ») ou la fiche d'une carte (« + Ma collection »). Une carte déjà
+  possédée est signalée en haut quand tu la scannes (✓ ×2).
+  L'historique Cardmarket se construit chaque nuit depuis la mise en service : en attendant, les
+  variations sont estimées d'après les courbes TCGplayer (depuis 2024) recalées sur le prix
+  Cardmarket du jour, et l'appli l'indique.
 - **Sauvegarde dans un fichier** : collection et lots sont gardés automatiquement sur l'appareil ;
   « Enregistrer dans un fichier » crée un `.json` à garder (Fichiers, Drive...) et « Ouvrir une
   sauvegarde » le relit, sur le même appareil ou un autre (remplacer ou ajouter).

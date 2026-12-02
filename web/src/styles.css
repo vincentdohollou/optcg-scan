@@ -251,3 +251,14 @@ select.basis { padding: 8px 10px; border-radius: 8px; background: var(--surface-
 .confirm-panel p { margin: 6px 0 0; color: var(--text-secondary); font-size: 13.5px; }
 .note.warn { color: var(--accent); }
 .lot-items .empty-state { padding: 20px 10px; }
+
+/* Portefeuille */
+.pf-head { display: flex; flex-direction: column; gap: 6px; }
+.pf-change { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 14px; }
+.pf-change .delta.pill { font-size: 15px; }
+.pf-sub { font-size: 13px; }
+.delta.pill { display: inline-block; padding: 3px 8px; border-radius: 999px; background: var(--surface-3); }
+.delta.pill.up { background: rgba(10, 172, 35, 0.16); }
+.delta.pill.down { background: rgba(235, 98, 99, 0.16); }
+.li-price .delta.pill { display: block; width: fit-content; margin: 3px 0 0 auto; font-size: 12px; padding: 2px 7px; }
+.li-price small + .delta, .li-price .delta + small { display: block; }

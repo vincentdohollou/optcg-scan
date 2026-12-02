@@ -1,5 +1,6 @@
 // Données de l'appli : catalogue, prix, historique, réglages de prix.
 import { fmtEur, fmtUsd, todayEpochDay } from './format.js';
+import { cleanShape } from './portfolio.js';
 
 const BASE = new URL('./', document.baseURI).href;
 export const url = (p) => new URL(p, BASE).href;
@@ -151,7 +152,7 @@ export function valueAt(series, day) {
  */
 export function changeOver(id, hist, days = 30) {
   const today = todayEpochDay();
-  const s = hist?.e?.length ? hist.e : hist?.u;
+  const s = cleanShape(hist?.e?.length ? hist.e : hist?.u);
   if (s?.length >= 2) {
     const first = s[0][0];
     if (today - first >= days - 3) {

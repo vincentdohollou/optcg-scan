@@ -23,6 +23,13 @@ test('parseTcgName : retire le numéro court et garde la variante', () => {
   });
 });
 
+test('parseTcgName : crochets, numéro après tiret, parenthèses collées au nom', () => {
+  assert.deepEqual(parseTcgName('Monkey.D.Luffy (Super Pre-Release) [Participant]'), { base: 'Monkey.D.Luffy', variant: 'Super Pre-Release · Participant' });
+  assert.deepEqual(parseTcgName('Monkey.D.Luffy - ST01-001 [Serial Number]'), { base: 'Monkey.D.Luffy', variant: 'Serial Number' });
+  assert.deepEqual(parseTcgName('Mr.3(Galdino) - OP09-056'), { base: 'Mr.3(Galdino)', variant: '' });
+  assert.deepEqual(parseTcgName('Monkey.D.Luffy (001) (Offline Regional 2024 Vol. 2) [Finalist]'), { base: 'Monkey.D.Luffy', variant: 'Offline Regional 2024 Vol. 2 · Finalist' });
+});
+
 test('parseCmName : extrait le numéro', () => {
   assert.deepEqual(parseCmName('Roronoa Zoro (OP01-001)'), { base: 'Roronoa Zoro', num: 'OP01-001' });
   assert.deepEqual(parseCmName('Monkey.D.Luffy (P-001)'), { base: 'Monkey.D.Luffy', num: 'P-001' });

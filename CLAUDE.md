@@ -23,7 +23,8 @@ Appli (web/, PWA, tout tourne dans le téléphone)
   worker.js   onnxruntime-web (WASM) + recherche des plus proches voisins dans index.bin
   scanner.js  verrouillage d'une carte (seuils show/lock/high/margin)
   ui.js       bandeau du haut, détail + courbe (chart.js), lot, recherche, réglages
-  collection.js  « Ma collection » : valeur, évolution 30 j, sauvegarde / restauration fichier .json
+  collection.js  « Ma collection » en vue portefeuille (valeur, gain/perte €/%, courbe, hausses/baisses), sauvegarde .json
+  portfolio.js   calculs du portefeuille, purs et testés : courbes recalées sur le prix du jour, ruptures de données (x5) ignorées
   store.js    tout l'état local (localStorage) : réglages, lot, archives, collection, format de sauvegarde
   sw.js       hors ligne + en-têtes COOP/COEP (multi-cœur pour l'inférence)
 shared/       code commun Node / navigateur : prétraitement, pooling, format d'index

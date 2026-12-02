@@ -21,21 +21,24 @@ export function ext(product, name) {
 
 /**
  * "Roronoa Zoro (001) (Parallel)" -> { base: "Roronoa Zoro", variant: "Parallel" }
- * Les parenthèses purement numériques ("001", "047") répètent le numéro : on les retire.
+ * Retire en fin de nom les étiquettes entre parenthèses ou crochets précédées d'un espace
+ * ("(Super Pre-Release) [Winner]") et un numéro répété après un tiret (" - OP09-056").
+ * Les parenthèses collées au nom en font partie ("Mr.3(Galdino)").
+ * Les étiquettes purement numériques ("001", "047") répètent le numéro : on les retire.
  */
 export function parseTcgName(name) {
   let rest = String(name || '').trim();
   const tags = [];
   for (;;) {
-    const m = rest.match(/\s*\(([^()]*)\)\s*$/);
+    const m =
+      rest.match(/\s+\[([^[\]]*)\]\s*$/) ||
+      rest.match(/\s+\(([^()]*)\)\s*$/) ||
+      rest.match(/\s+-\s+([A-Z]{1,5}\d{0,3}-\d{1,4}[A-Z]?)\s*$/i);
     if (!m) break;
     tags.unshift(m[1].trim());
     rest = rest.slice(0, m.index).trim();
   }
-  if (!rest) {
-    // Nom entièrement entre parenthèses : on garde tel quel.
-    return { base: String(name || '').trim(), variant: '' };
-  }
+  if (!rest) return { base: String(name || '').trim(), variant: '' };
   const variant = tags.filter((t) => t && !/^\d{1,4}[a-z]?$/i.test(t) && !isCardNumber(t)).join(' · ');
   return { base: rest, variant };
 }
