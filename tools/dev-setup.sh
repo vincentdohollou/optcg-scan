@@ -4,7 +4,8 @@
 # Ensuite : npm run dev (ou npm run build && npx vite preview --port 4173 puis python3 tools/e2e.py)
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export STORE_DIR=store-fixture MODEL_CONFIG=tools/test-model-config.json IMG_SOURCE=fixtures/img IMG_BASE=./fixture-img/
+# CM_ONLY_MIN_PRODUCTS : les extensions factices sont petites (une trentaine de produits)
+export STORE_DIR=store-fixture MODEL_CONFIG=tools/test-model-config.json IMG_SOURCE=fixtures/img IMG_BASE=./fixture-img/ CM_ONLY_MIN_PRODUCTS=10
 mkdir -p web/public/model web/public/fixture-img
 cp tools/test-model.onnx web/public/model/
 node tools/make-fixtures.mjs

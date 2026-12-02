@@ -43,7 +43,10 @@ Le premier lancement télécharge le modèle de reconnaissance. Il reste ensuite
 
 - Les versions à illustration identique (tampons, réimpressions) ne se distinguent pas à
   l'image : l'appli propose les versions possibles, à choisir à la main.
-- Une carte absente de TCGplayer n'est pas reconnue.
+- Une carte absente de TCGplayer n'est pas reconnue. Les versions vendues seulement en Europe
+  (la Treasure Rare française de chaque extension, par exemple) apparaissent quand même, avec
+  leur prix Cardmarket, sous le nom « Cardmarket V.n » : trouvables par la recherche, et proposées
+  au choix quand la version normale est scannée. Elles n'ont pas d'image officielle.
 - Les prix sont des indicateurs (tendance, moyennes), pas des offres en cours.
 
 ## Développement

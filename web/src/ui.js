@@ -197,15 +197,18 @@ export function renderVersions(card, alts, ambiguous, onPick) {
   if (!show) return;
   const cards = ids.map((id) => state.byId.get(id)).sort((a, b) =>
     (a.num === card.num ? 0 : 1) - (b.num === card.num ? 0 : 1) || (a.released || '').localeCompare(b.released || '') || a.id - b.id);
-  $('versions-label').textContent = ambiguous ? 'Même illustration : touche la bonne version' : 'Pas la bonne ? Touche la bonne carte';
+  // Une version propre à Cardmarket n'a pas d'image : on ne peut pas promettre « même illustration »
+  const label = cards.some((c) => c.cmOnly) ? 'Plusieurs versions : touche la tienne' : 'Même illustration : touche la bonne version';
+  $('versions-label').textContent = ambiguous ? label : 'Pas la bonne ? Touche la bonne carte';
   $('versions-list').replaceChildren(...cards.slice(0, 6).map((c) => {
     const usd = rawPrices(c.id).tcgMarket;
     return h('button', { class: `vchip${c.id === card.id ? ' current' : ''}`, 'aria-pressed': String(c.id === card.id), onclick: () => onPick(c) },
       h('img', { src: imgUrl(c.id, '200w'), alt: '', loading: 'lazy' }),
       h('span', { class: 'vtxt' },
-        h('b', {}, c.num === card.num ? c.variant || 'Normale' : `${c.name} ${c.num}`),
+        // Version propre à Cardmarket : « V.2 » puis « Cardmarket » à la place du prix en $ (il n'y en a pas)
+        h('b', {}, c.cmOnly ? `V.${c.cmV || 1}` : c.num === card.num ? c.variant || 'Normale' : `${c.name} ${c.num}`),
         h('span', { class: 'vp' }, priceLabel(c.id, settings.basis)),
-        h('span', { class: 'vu' }, usd != null ? fmtUsd(usd) : ''),
+        h('span', { class: 'vu' }, c.cmOnly ? 'Cardmarket' : usd != null ? fmtUsd(usd) : ''),
       ));
   }));
 }
@@ -310,9 +313,11 @@ function priceTable(card) {
     rows.push(h('tr', {}, h('td', { class: 'src', colspan: 2 }, 'Cardmarket, version japonaise')));
     rows.push(h('tr', {}, h('th', {}, 'Tendance'), h('td', {}, (card.jpQ <= 1 ? '≈ ' : '') + fmtEur(p.jpTrend))));
   }
-  rows.push(h('tr', {}, h('td', { class: 'src', colspan: 2 }, 'TCGplayer (États-Unis)')));
-  rows.push(h('tr', {}, h('th', {}, 'Prix du marché'), h('td', {}, p.tcgMarket != null ? `${fmtUsd(p.tcgMarket)} (≈ ${fmtEur(p.tcgMarket * state.fx)})` : '-')));
-  rows.push(h('tr', {}, h('th', {}, 'Prix le plus bas'), h('td', {}, fmtUsd(p.tcgLow))));
+  if (!card.cmOnly) {
+    rows.push(h('tr', {}, h('td', { class: 'src', colspan: 2 }, 'TCGplayer (États-Unis)')));
+    rows.push(h('tr', {}, h('th', {}, 'Prix du marché'), h('td', {}, p.tcgMarket != null ? `${fmtUsd(p.tcgMarket)} (≈ ${fmtEur(p.tcgMarket * state.fx)})` : '-')));
+    rows.push(h('tr', {}, h('th', {}, 'Prix le plus bas'), h('td', {}, fmtUsd(p.tcgLow))));
+  }
   return h('table', { class: 'kv' }, rows);
 }
 
@@ -347,6 +352,9 @@ function renderDetail(card, onAdd) {
       ? h('p', { class: 'note' }, "≈ : le rapprochement de cette version avec Cardmarket est incertain (plusieurs versions portent le même numéro). Vérifie sur Cardmarket avant d'acheter ou vendre.")
       : null,
     !card.cm ? h('p', { class: 'note' }, 'Pas de produit Cardmarket identifié pour cette version : le prix affiché vient de TCGplayer.') : null,
+    card.cmOnly
+      ? h('p', { class: 'note', id: 'cm-only-note' }, `Version vendue sur Cardmarket (V.${card.cmV || 1}) mais absente de TCGplayer : c'est en général une impression européenne, comme la Treasure Rare française de chaque extension. Pas d'image officielle ni de reconnaissance par la caméra : scanne la version normale puis choisis celle-ci, et vérifie la mention de rareté imprimée sur ta carte.`)
+      : null,
     others.length > 1 ? h('div', { class: 'section' }, `Toutes les versions de ${card.num} (${others.length})`) : null,
     others.length > 1
       ? h('div', { class: 'versions' },
@@ -359,7 +367,7 @@ function renderDetail(card, onAdd) {
       : null,
     h('div', { class: 'btn-row' },
       h('a', { class: 'btn', href: cardmarketUrl(card), target: '_blank', rel: 'noopener' }, 'Cardmarket ↗'),
-      h('a', { class: 'btn', href: tcgplayerUrl(card), target: '_blank', rel: 'noopener' }, 'TCGplayer ↗'),
+      card.cmOnly ? null : h('a', { class: 'btn', href: tcgplayerUrl(card), target: '_blank', rel: 'noopener' }, 'TCGplayer ↗'),
       h('a', { class: 'btn', id: 'link-graded', href: ebayGradedUrl(card), target: '_blank', rel: 'noopener' }, 'Ventes PSA 10 (eBay) ↗'),
     ),
     h('p', { class: 'note' }, `Prix Cardmarket du ${fmtDate(state.asOf.cm)}, TCGplayer du ${fmtDate(state.asOf.tcg)}. 1 $ = ${state.fx.toFixed(3).replace('.', ',')} €.`),

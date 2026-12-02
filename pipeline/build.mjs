@@ -14,6 +14,7 @@ import { ensureDir, readJson, summary, writeBytes, writeJson } from './lib/fsuti
 import { P, listSnapshotDates, readOverrides, readSnapshot } from './lib/store.mjs';
 import { matchCatalog } from './lib/match.mjs';
 import { decodeIndex, encodeIndex } from '../shared/index-format.js';
+import { CM_ONLY_BASE } from '../shared/ids.js';
 
 const cfg = loadModelConfig();
 const hash = (s) => createHash('sha1').update(s).digest('hex').slice(0, 10);
@@ -45,17 +46,32 @@ function main() {
     const a = cmRow(id);
     return a ? a[2] ?? a[0] ?? a[1] ?? null : null;
   };
-  const { byTcg, expansions, stats } = matchCatalog({
+  const { byTcg, expansions, stats, cmOnly } = matchCatalog({
     tcgCards: cards.map((c) => ({ id: c.id, num: c.num, group: c.group, usd: usdOf(c.id) })),
     tcgGroups: groupsList,
     cmProducts: cmProductsRaw.items.map(([id, , exp, added, , num]) => ({ id, num, exp, added })),
     cmEur,
     fx,
     overrides: readOverrides(),
+    // Les données factices (tools/make-fixtures.mjs) n'ont que de petites extensions
+    cmOnlyMinProducts: Number(process.env.CM_ONLY_MIN_PRODUCTS) || 100,
+  });
+
+  // Versions que seul Cardmarket connaît : nom, couleur et type repris de la version TCGplayer du
+  // même numéro, extension = celle où Cardmarket la vend.
+  const tByNum = new Map();
+  for (const c of cards) {
+    if (!tByNum.has(c.num)) tByNum.set(c.num, []);
+    tByNum.get(c.num).push(c);
+  }
+  const extras = cmOnly.map((o) => {
+    const sibs = (tByNum.get(o.num) || []).slice().sort((a, b) => a.id - b.id);
+    const s = sibs.find((c) => c.group === o.group && !c.variant) || sibs.find((c) => c.group === o.group) || sibs[0];
+    return { id: CM_ONLY_BASE + o.id, cmId: o.id, name: s.name, num: o.num, group: o.group, color: s.color, type: s.type, v: o.v };
   });
 
   // ------------------------------------------------ Catalogue
-  const sorted = [...cards].sort((a, b) => {
+  const sorted = [...cards, ...extras].sort((a, b) => {
     const pa = groups.get(a.group)?.publishedOn || '';
     const pb = groups.get(b.group)?.publishedOn || '';
     return pb.localeCompare(pa) || a.num.localeCompare(b.num) || a.id - b.id;
@@ -64,6 +80,13 @@ function main() {
     v: 1,
     groups: Object.fromEntries(groupsList.map((g) => [g.groupId, [g.abbreviation || '', g.name, (g.publishedOn || '').slice(0, 10)]])),
     cards: sorted.map((c) => {
+      if (c.cmId) {
+        // x : version propre à Cardmarket (pas d'image, pas de prix TCGplayer)
+        const e = { i: c.id, n: c.name, no: c.num, g: c.group, v: c.v ? `Cardmarket V.${c.v}` : 'Cardmarket', x: 1 };
+        if (c.color) e.c = c.color;
+        if (c.type) e.t = c.type;
+        return Object.assign(e, { cm: c.cmId, cq: 3, cv: c.v || undefined });
+      }
       const m = byTcg.get(c.id) || {};
       const e = { i: c.id, n: c.name, no: c.num, g: c.group };
       if (c.variant) e.v = c.variant;
@@ -78,19 +101,17 @@ function main() {
   const catalogJson = JSON.stringify(catalog);
 
   // ------------------------------------------------ Prix
+  // [tendance, bas, moy1, moy7, moy30, moyenne] Cardmarket, [market, bas] TCGplayer, tendance JP
+  const cmCols = (w) => [w?.[2] ?? null, w?.[1] ?? null, w?.[3] ?? null, w?.[4] ?? null, w?.[5] ?? null, w?.[0] ?? null];
   const prices = {};
   for (const c of cards) {
     const m = byTcg.get(c.id) || {};
     const w = m.west ? cmRow(m.west.id) : null;
     const j = m.jp ? cmRow(m.jp.id) : null;
     const t = tcgPrices[c.id];
-    // [tendance, bas, moy1, moy7, moy30, moyenne] Cardmarket, [market, bas] TCGplayer, tendance JP
-    prices[c.id] = [
-      w?.[2] ?? null, w?.[1] ?? null, w?.[3] ?? null, w?.[4] ?? null, w?.[5] ?? null, w?.[0] ?? null,
-      t?.market ?? t?.mid ?? null, t?.low ?? null,
-      j?.[2] ?? j?.[0] ?? null,
-    ];
+    prices[c.id] = [...cmCols(w), t?.market ?? t?.mid ?? null, t?.low ?? null, j?.[2] ?? j?.[0] ?? null];
   }
+  for (const x of extras) prices[x.id] = [...cmCols(cmRow(x.cmId)), null, null, null];
   const pricesJson = JSON.stringify({
     fields: ['cmTrend', 'cmLow', 'cmAvg1', 'cmAvg7', 'cmAvg30', 'cmAvg', 'tcgMarket', 'tcgLow', 'jpTrend'],
     asOf: { cm: cmPricesRaw.createdAt || null, tcg: tcgMeta.lastUpdated || null },
@@ -102,7 +123,7 @@ function main() {
   const dates = listSnapshotDates();
   const shards = Array.from({ length: HISTORY_SHARDS }, () => ({}));
   const series = new Map(); // id -> {e:[], u:[], j:[]}
-  for (const c of cards) series.set(c.id, { e: [], u: [], j: [] });
+  for (const c of [...cards, ...extras]) series.set(c.id, { e: [], u: [], j: [] });
   const push = (arr, day, v) => {
     if (v == null || !Number.isFinite(v)) return;
     const last = arr[arr.length - 1];
@@ -126,6 +147,7 @@ function main() {
       if (snap.cm && m?.west) push(s.e, day, snap.cm[m.west.id]?.[0]);
       if (snap.cm && m?.jp) push(s.j, day, snap.cm[m.jp.id]?.[0]);
     }
+    if (snap.cm) for (const x of extras) push(series.get(x.id).e, day, snap.cm[x.cmId]?.[0]);
   }
   for (const [id, s] of series) {
     const o = {};
@@ -190,7 +212,7 @@ function main() {
       historyV,
       historyShards: HISTORY_SHARDS,
     },
-    counts: { cards: cards.length, indexed: indexInfo.count, dim: indexInfo.dim, snapshots: dates.length, firstSnapshot: dates[0] || null },
+    counts: { cards: cards.length, cmOnly: extras.length, indexed: indexInfo.count, dim: indexInfo.dim, snapshots: dates.length, firstSnapshot: dates[0] || null },
     asOf: { cm: cmPricesRaw.createdAt || null, tcg: tcgMeta.lastUpdated || null, fx },
     imgBase: process.env.IMG_BASE || 'https://tcgplayer-cdn.tcgplayer.com/product/',
   };
@@ -207,7 +229,13 @@ function main() {
     `- Prix Cardmarket (Occident) : fort ${pct(w[3], tot)}, moyen ${pct(w[2], tot)}, faible ${pct(w[1], tot)}, aucun ${pct(w[0], tot)}`,
     `- Prix Cardmarket (Japon) : fort ${pct(j[3], tot)}, moyen ${pct(j[2], tot)}, faible ${pct(j[1], tot)}, aucun ${pct(j[0], tot)}`,
     `- Seuils de reconnaissance : ${JSON.stringify(manifest.thresholds)}${calib ? ' (calibrés)' : ' (par défaut)'}`,
+    `- Versions vues seulement sur Cardmarket (impressions européennes) : ${extras.length}`,
   ];
+  const cmOnlyRows = extras.map((x) => {
+    const g = groups.get(x.group);
+    const r = cmRow(x.cmId);
+    return `| ${x.cmId} | ${x.num} | ${x.name} | ${g ? g.abbreviation || g.name : '-'} | V.${x.v || 1} | ${r?.[2] ?? '-'} |`;
+  });
   summary(lines.join('\n'));
   const expRows = expansions
     .sort((a, b) => (b.firstAdded || '').localeCompare(a.firstAdded || ''))
@@ -227,6 +255,14 @@ function main() {
     `| idExpansion | région | groupe TCGplayer le plus proche | couverture | produits | 1er ajout | écart dates (j) | écart prix (log) | raison |`,
     `|---|---|---|---|---|---|---|---|---|`,
     ...expRows,
+    ``,
+    `## Versions vues seulement sur Cardmarket`,
+    ``,
+    `Produits d'une extension principale qu'aucune version TCGplayer ne prend (en pratique, la Treasure Rare française de chaque extension). Ils entrent dans l'appli sous l'identifiant ${CM_ONLY_BASE} + idProduct, sans image.`,
+    ``,
+    `| idProduct | numéro | nom | extension | version | tendance (€) |`,
+    `|---|---|---|---|---|---|`,
+    ...cmOnlyRows,
   ].join('\n');
   ensureDir(path.dirname(P.report('matching.md')));
   writeFileSync(P.report('matching.md'), report);

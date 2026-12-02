@@ -98,6 +98,15 @@ for (const g of groups) {
   }
 }
 
+// Une version que seul Cardmarket connaît (comme la Treasure Rare française d'une extension) :
+// un produit de plus pour OP02-005 dans l'extension occidentale, cher, sans équivalent TCGplayer.
+{
+  const base = cards.find((c) => c.num === 'OP02-005');
+  const id = cid++;
+  cmItems.push([id, `${base.name} (OP02-005)`, 5000 + base.group, day('2023-03-24'), id, 'OP02-005']);
+  cmPrices[id] = [85, 70, 85, 88, 90, 92];
+}
+
 writeJson(path.join(STORE, 'latest/tcg-groups.json'), groups.map(({ prefix, ...g }) => g));
 writeJson(path.join(STORE, 'latest/tcg-cards.json'), cards);
 writeJson(path.join(STORE, 'latest/tcg-prices.json'), tcgPrices);

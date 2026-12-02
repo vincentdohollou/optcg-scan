@@ -85,9 +85,11 @@ export function drawChart(wrap, series, days) {
   const span = end - start;
   const stepMonths = span <= 40 ? 0 : span <= 200 ? 1 : span <= 400 ? 2 : span <= 800 ? 4 : 6;
   if (stepMonths === 0) {
-    for (let i = 0; i <= 4; i++) {
-      const d = Math.round(start + (span * i) / 4);
-      const tx = el('text', { x: x(d), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === 4 ? 'end' : 'middle' });
+    // Au plus 4 intervalles, jamais deux étiquettes pour le même jour (historique de 1 ou 2 jours)
+    const n = Math.min(4, Math.round(span));
+    for (let i = 0; i <= n; i++) {
+      const d = n ? Math.round(start + (span * i) / n) : start;
+      const tx = el('text', { x: x(d), y: H - 6, 'text-anchor': i === 0 ? 'start' : i === n ? 'end' : 'middle' });
       tx.textContent = fmtDay(d).replace(/\s\d{4}$/, '');
       axis.append(tx);
     }

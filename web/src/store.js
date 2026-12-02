@@ -260,6 +260,41 @@ export function resetSession() {
 }
 
 /**
+ * Renomme des identifiants de cartes dans tout ce qui est enregistré (lot, lots archivés,
+ * collection, session). Sert quand une version vue d'abord seulement sur Cardmarket arrive ensuite
+ * sur TCGplayer : elle change d'identifiant dans le catalogue, les exemplaires suivent.
+ * `fn(id)` rend le nouvel identifiant (ou le même). Retourne le nombre de lignes modifiées.
+ */
+export function remapIds(fn) {
+  let n = 0;
+  // Une ligne par carte dans le lot et la collection : fusion si la carte y était déjà
+  const remapList = (list, merge) => {
+    for (const it of [...list]) {
+      const to = fn(it.id);
+      if (to == null || to === it.id) continue;
+      n++;
+      const there = merge && list.find((x) => x.id === to);
+      if (there) {
+        there.qty += it.qty;
+        there.at = Math.max(there.at || 0, it.at || 0);
+        list.splice(list.indexOf(it), 1);
+      } else it.id = to;
+    }
+  };
+  remapList(lot.items, true);
+  for (const a of archive) remapList(a.items || [], true);
+  remapList(session.adds, false);
+  remapList(collection.items, true);
+  if (n) {
+    save(K.archive, archive);
+    saveSession();
+    collectionChanged();
+    changed();
+  }
+  return n;
+}
+
+/**
  * Demande au navigateur de ne pas effacer les données de l'appli pour faire de la place
  * (sans effet si déjà accordé ou non pris en charge).
  */

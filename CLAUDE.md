@@ -56,6 +56,12 @@ shared/       code commun Node / navigateur : prétraitement, pooling, format d'
 - Le rapprochement Cardmarket est heuristique (les fichiers publics n'indiquent pas la version
   normale / parallèle / SP, et chaque extension a une jumelle japonaise). Rapport :
   `store/reports/matching.md` sur la branche `data`. Corrections : `pipeline/overrides.json`.
+- Versions que seul Cardmarket connaît (en pratique la Treasure Rare française de chaque
+  extension, absente de TCGplayer) : repérées par `matchCatalog` (`cmOnly`), elles entrent au
+  catalogue sous l'identifiant `CM_ONLY_BASE` + idProduct (`shared/ids.js`), drapeau `x`, sans
+  image ni vecteur. Au scan de la version normale, elles comptent comme version possible (choix
+  demandé si les prix s'écartent). Si TCGplayer les ajoute un jour, les exemplaires enregistrés
+  suivent la nouvelle carte (`remapIds` au démarrage).
 - Interface et textes en **français**. Pas de tiret cadratin dans les textes affichés ou
   rédigés pour Vincent (virgules, deux-points ou parenthèses à la place).
 - Commentaires de code en français.
@@ -89,7 +95,9 @@ STORE_DIR=store node pipeline/fetch.mjs           # données réelles (nécessit
 
 Variables utiles : `STORE_DIR` (données persistantes), `MODEL_CONFIG` (autre config de modèle),
 `IMG_SOURCE` (images locales au lieu du CDN TCGplayer), `IMG_BASE` (URL des images dans l'appli),
-`EMBED_LIMIT` (limiter le nombre de vecteurs calculés).
+`EMBED_LIMIT` (limiter le nombre de vecteurs calculés), `CM_ONLY_MIN_PRODUCTS` (taille minimale
+d'une extension pour y chercher les versions propres à Cardmarket, 100 par défaut, 10 pour les
+données factices), `WEB_DATA_DIR` (où écrire les fichiers de l'appli).
 
 ## Où regarder en cas de problème
 

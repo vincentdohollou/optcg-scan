@@ -260,6 +260,27 @@ with sync_playwright() as p:
     n = page.locator(".results li").count()
     check(n >= 3, f"recherche « op01-00 » : {n} résultats")
     page.screenshot(path=f"{OUT}/6-recherche.png")
+
+    # Version vue seulement sur Cardmarket (comme une Treasure Rare française) : trouvée par la
+    # recherche, fiche sans image ni TCGplayer, prix Cardmarket, ajout au lot possible
+    page.fill("#search-input", "op02-005")
+    page.wait_for_selector(".results li")
+    rows = page.locator(".results li").all_inner_texts()
+    cm_only = [r for r in rows if "Cardmarket V." in r]
+    check(len(rows) >= 2 and len(cm_only) == 1, f"recherche « op02-005 » : version Cardmarket trouvée ({len(rows)} résultats)")
+    page.locator(".results li", has_text="Cardmarket V.").locator("button").click()
+    page.wait_for_selector("#cm-only-note")
+    big = page.inner_text("#detail-body .big")
+    img = page.get_attribute("#detail-body .detail-img img", "src") or ""
+    tcg_link = page.locator("#detail-body a", has_text="TCGplayer").count()
+    check("85" in big and img.endswith("no-image.svg") and tcg_link == 0,
+          f"fiche de la version Cardmarket : prix {big!r}, image de remplacement, pas de lien TCGplayer")
+    page.screenshot(path=f"{OUT}/6b-version-cardmarket.png")
+    page.locator("#detail-body button", has_text="Ajouter au lot").click()
+    time.sleep(0.3)
+    in_lot = page.evaluate("() => JSON.parse(localStorage['opscan.lot.v1']).items.map(i => i.id)")
+    check(any(i >= 100_000_000 for i in in_lot), "version Cardmarket ajoutée au lot")
+    page.go_back()
     page.go_back()
 
     # Réglages

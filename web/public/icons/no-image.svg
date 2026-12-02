@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 630 880" width="630" height="880">
+  <!-- Image de remplacement pour une version sans image officielle (vue seulement sur Cardmarket) -->
+  <rect width="630" height="880" rx="28" fill="#23262d"/>
+  <rect x="30" y="30" width="570" height="820" rx="18" fill="none" stroke="#3a3f49" stroke-width="4" stroke-dasharray="18 14"/>
+  <g font-family="system-ui, -apple-system, 'Segoe UI', Roboto, Arial, sans-serif" fill="#9aa1ad" text-anchor="middle">
+    <text x="315" y="420" font-size="44" font-weight="600">Pas d'image</text>
+    <text x="315" y="478" font-size="44" font-weight="600">officielle</text>
+    <text x="315" y="560" font-size="30">Version vue</text>
+    <text x="315" y="600" font-size="30">sur Cardmarket</text>
+  </g>
+</svg>

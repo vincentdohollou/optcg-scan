@@ -6,8 +6,9 @@ import { imgUrl, isStale, loadCatalog, loadManifest, refPrice, state, url, varia
 import { fmtEur, fmtShortDate } from './format.js';
 import {
   addToLot, checkStorage, collectFromScan, getMode, lot, onCollection, onLot, onMode, onSettings, onStorageError,
-  ownedQty, requestPersistence, session, setMode, settings, uncollect, undoAdd,
+  ownedQty, remapIds, requestPersistence, session, setMode, settings, uncollect, undoAdd,
 } from './store.js';
+import { CM_ONLY_BASE, isCmOnlyId } from '../../shared/ids.js';
 import {
   currentShown, flyToDest, onViews, openDest, openDetail, openSearch, openSession, openSettings, refreshResultPrice,
   renderBar, renderVersions, sessionTotals, setBandHint, shakeVersions, showResult, toast, viewsOpen,
@@ -16,6 +17,17 @@ import {
 const $ = (id) => document.getElementById(id);
 
 // ------------------------------------------------------------ Chargement
+/**
+ * Une version vue d'abord seulement sur Cardmarket (identifiant CM_ONLY_BASE + produit) qui arrive
+ * ensuite sur TCGplayer change d'identifiant : les exemplaires enregistrés suivent la carte qui
+ * porte maintenant ce produit Cardmarket.
+ */
+function migrateCmOnlyIds() {
+  const byCm = new Map();
+  for (const c of state.cards) if (c.cm && !c.cmOnly && !byCm.has(c.cm)) byCm.set(c.cm, c.id);
+  remapIds((id) => (isCmOnlyId(id) && !state.byId.has(id) ? byCm.get(id - CM_ONLY_BASE) ?? id : id));
+}
+
 function bootStep(text, progress) {
   $('boot-step').textContent = text;
   if (progress != null) $('boot-bar').style.width = `${Math.round(Math.min(1, progress) * 100)}%`;
@@ -126,6 +138,13 @@ function feedback(kind) {
 let refId = null;
 function showRef(card) {
   const img = $('ref-img');
+  if (card.cmOnly) {
+    // Pas d'image officielle : on laisse voir la carte filmée, avec l'étiquette de la version
+    refId = card.id;
+    $('guide').classList.remove('has-ref');
+    renderRefTag();
+    return;
+  }
   if (refId !== card.id) {
     refId = card.id;
     img.src = imgUrl(card.id, '200w');
@@ -253,7 +272,8 @@ function addCurrent(how) {
   void guide.offsetWidth; // relance l'animation
   guide.classList.add('flash');
   const r = refPrice(card.id, settings.basis);
-  flyToDest(refId ? $('ref-img') : null, $('ref-img').currentSrc || imgUrl(card.id, '200w'), r.eur != null ? `+${fmtEur(r.eur)}` : '');
+  const fromRef = refId && !card.cmOnly; // sans image officielle, rien ne s'envole depuis le cadre
+  flyToDest(fromRef ? $('ref-img') : null, fromRef ? $('ref-img').currentSrc || imgUrl(card.id, '200w') : imgUrl(card.id, '200w'), r.eur != null ? `+${fmtEur(r.eur)}` : '');
   refresh();
   toast(`${coll ? 'Dans ta collection' : 'Dans le lot'} : ${card.name} ${card.num}`, {
     label: 'Annuler',
@@ -273,13 +293,20 @@ function addCurrent(how) {
  * la version avant de pouvoir ajouter.
  */
 const SAME_ART_DELTA = 0.02;
+/** Versions du même numéro que seul Cardmarket connaît : jamais reconnues par la caméra (pas d'image). */
+const cmOnlyOf = (card) => (state.byNum.get(card.num) || []).filter((c) => c.cmOnly);
+
 function preferCommon(best, top) {
   const card = state.byId.get(best.id);
   const twins = top.filter((t) => t.score >= best.score - SAME_ART_DELTA && state.byId.get(t.id)?.num === card.num);
-  if (twins.length < 2) return { card, ambiguous: false, needsChoice: false };
+  // Une Treasure Rare française (par exemple) ne peut pas être reconnue : elle compte comme une
+  // version possible de la carte vue, pour que le choix soit demandé si les prix s'écartent.
+  const extra = cmOnlyOf(card);
+  if (twins.length + extra.length < 2) return { card, ambiguous: false, needsChoice: false };
   const price = (id) => refPrice(id, settings.basis).eur;
-  const prices = twins.map((t) => price(t.id)).filter((v) => v != null);
-  const cheapest = twins.reduce((a, b) => ((price(b.id) ?? Infinity) < (price(a.id) ?? Infinity) ? b : a));
+  const prices = [...twins.map((t) => t.id), ...extra.map((c) => c.id)].map(price).filter((v) => v != null);
+  // Par défaut, la moins chère des versions que la caméra peut voir (jamais une version sans image)
+  const cheapest = twins.length ? twins.reduce((a, b) => ((price(b.id) ?? Infinity) < (price(a.id) ?? Infinity) ? b : a)) : best;
   const lo = Math.min(...prices);
   const hi = Math.max(...prices);
   const needs = prices.length >= 2 && hi - lo > 1 && hi > lo * 1.25;
@@ -322,7 +349,7 @@ function handle(res) {
     const shown = pinned?.card || card;
     if (r.isNew && !pinned) feedback('lock');
     // Les vignettes de versions s'accumulent tant que la carte reste là : la liste ne change pas sous le doigt
-    const alts = [...new Set([...(same && current?.alts ? current.alts : []), r.best.id, ...r.alts])].slice(0, 8);
+    const alts = [...new Set([...(same && current?.alts ? current.alts : []), r.best.id, ...cmOnlyOf(card).map((c) => c.id), ...r.alts])].slice(0, 8);
     current = { card: shown, ambiguous: ambiguous && !pinned, needsChoice: needs, alts };
     display();
     return;
@@ -557,6 +584,7 @@ async function boot() {
     bootStep('Chargement des données…', 0.03);
     await loadManifest();
     await loadCatalog();
+    migrateCmOnlyIds();
     renderBar();
   } catch (e) {
     $('boot').classList.add('error');

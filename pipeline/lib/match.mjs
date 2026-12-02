@@ -65,8 +65,10 @@ const logRatio = (eur, usd, fx) => Math.abs(Math.log(eur / (usd * fx)));
  * @param {(id:number)=>number|null} p.cmEur  prix de référence EUR d'un produit Cardmarket
  * @param {number} p.fx  1 USD en EUR
  * @param {object} [p.overrides]
+ * @param {number} [p.cmOnlyMinProducts]  taille minimale d'une extension pour y chercher des
+ *   versions propres à Cardmarket (les extensions principales en ont 150 à 200)
  */
-export function matchCatalog({ tcgCards, tcgGroups, cmProducts, cmEur, fx, overrides = {} }) {
+export function matchCatalog({ tcgCards, tcgGroups, cmProducts, cmEur, fx, overrides = {}, cmOnlyMinProducts = 100 }) {
   const groupPub = new Map(tcgGroups.map((g) => [g.groupId, Date.parse(g.publishedOn) || null]));
 
   // --- Ensembles de numéros par groupe / extension
@@ -352,7 +354,33 @@ export function matchCatalog({ tcgCards, tcgGroups, cmProducts, cmEur, fx, overr
     }
   }
 
-  return { byTcg, expansions: [...exps.values()], stats };
+  // --- 5. Versions que seul Cardmarket connaît
+  // Depuis OP09, chaque extension principale contient une version vendue en Europe et absente de
+  // TCGplayer (la Treasure Rare française, par exemple OP18-009). Repérage prudent : produit d'une
+  // extension occidentale bien rapprochée et assez grande, numéro connu de TCGplayer, rattaché à
+  // aucune version, avec un prix, et au plus 3 cas dans l'extension (au-delà, ce sont des doublons
+  // de création ou des promos, pas des versions à part).
+  const usedCm = new Set();
+  for (const m of byTcg.values()) for (const region of ['west', 'jp']) if (m[region]) usedCm.add(m[region].id);
+  const orphansByExp = new Map();
+  for (const c of cmProducts) {
+    const e = exps.get(c.exp);
+    if (!c.num || !tByNum.has(c.num) || usedCm.has(c.id) || !e || e.group == null) continue;
+    if (e.region !== 'west' || e.coverage < 0.9 || e.products < cmOnlyMinProducts) continue;
+    if (!orphansByExp.has(c.exp)) orphansByExp.set(c.exp, []);
+    orphansByExp.get(c.exp).push(c);
+  }
+  const cmOnly = [];
+  for (const [exp, list] of orphansByExp) {
+    if (list.length > 3) continue;
+    for (const c of list) {
+      if (!(cmEur(c.id) > 0)) continue;
+      cmOnly.push({ id: c.id, num: c.num, exp, group: exps.get(exp).group, v: versionOf.get(c.id) || 0 });
+    }
+  }
+  cmOnly.sort((a, b) => a.id - b.id);
+
+  return { byTcg, expansions: [...exps.values()], stats, cmOnly };
 }
 
 function setMatch(map, tid, region, val) {

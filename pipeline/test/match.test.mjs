@@ -110,3 +110,33 @@ test('garde-fou : un écart de prix énorme retire ou signale le rapprochement',
   assert.equal(byTcg.get(1).west, null);
   assert.equal(byTcg.get(2).west.q, 1);
 });
+
+test('version vue seulement sur Cardmarket (Treasure Rare française) repérée', () => {
+  const s = scenario();
+  // Un produit de plus pour OP01-007 dans l'extension occidentale, cher, inconnu de TCGplayer
+  const tr = { id: 799001, num: 'OP01-007', exp: 5229, added: Date.parse('2023-01-20T12:00:00Z') };
+  s.cmProducts.push(tr);
+  const eur = s.cmEur;
+  s.cmEur = (id) => (id === tr.id ? 85 : eur(id));
+  const { byTcg, cmOnly } = matchCatalog({ ...s, cmOnlyMinProducts: 10 });
+  assert.deepEqual(cmOnly.map((c) => c.id), [tr.id]);
+  assert.equal(cmOnly[0].group, 3188);
+  assert.equal(cmOnly[0].v, 2, 'V.2 : créé après la version normale');
+  // La version TCGplayer garde son produit Cardmarket habituel
+  const t = s.tcgCards.find((c) => c.num === 'OP01-007');
+  assert.notEqual(byTcg.get(t.id).west.id, tr.id);
+  // Extension trop petite pour le seuil par défaut : rien
+  assert.equal(matchCatalog(s).cmOnly.length, 0);
+});
+
+test('pas de version propre à Cardmarket parmi des doublons, ni sans prix, ni au Japon', () => {
+  const s = scenario();
+  const added = Date.parse('2023-01-20T12:00:00Z');
+  // 4 produits orphelins dans la même extension : doublons de création, pas des versions
+  for (let k = 0; k < 4; k++) s.cmProducts.push({ id: 799100 + k, num: `OP01-01${k}`, exp: 5229, added });
+  // Orphelin sans aucun prix dans une autre extension occidentale... et un orphelin japonais
+  s.cmProducts.push({ id: 799200, num: 'OP01-002', exp: 6001, added });
+  const eur = s.cmEur;
+  s.cmEur = (id) => (id >= 799100 && id < 799200 ? 40 : id === 799200 ? 30 : eur(id));
+  assert.equal(matchCatalog({ ...s, cmOnlyMinProducts: 10 }).cmOnly.length, 0);
+});

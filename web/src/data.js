@@ -1,6 +1,7 @@
 // Données de l'appli : catalogue, prix, historique, réglages de prix.
 import { fmtEur, fmtUsd, parseIso, todayEpochDay } from './format.js';
 import { cleanShape } from './portfolio.js';
+import { CM_ONLY_BASE } from '../../shared/ids.js';
 
 const BASE = new URL('./', document.baseURI).href;
 export const url = (p) => new URL(p, BASE).href;
@@ -52,6 +53,8 @@ export async function loadCatalog() {
       cmV: c.cv ?? 0,
       jp: c.jp ?? null,
       jpQ: c.jq ?? 0,
+      // Version que seul Cardmarket connaît (Treasure Rare française...) : ni image ni prix TCGplayer
+      cmOnly: Boolean(c.x),
       key: searchKey(`${c.n} ${c.no} ${c.v || ''} ${g[0] || ''} ${g[1] || ''} ${c.r || ''}`),
     };
   });
@@ -75,7 +78,10 @@ export function searchKey(s) {
     .trim();
 }
 
-export const imgUrl = (id, size = '200w') => `${state.manifest?.imgBase || 'https://tcgplayer-cdn.tcgplayer.com/product/'}${id}_${size}.jpg`;
+export const imgUrl = (id, size = '200w') =>
+  id >= CM_ONLY_BASE
+    ? url('icons/no-image.svg') // pas d'image officielle pour les versions propres à Cardmarket
+    : `${state.manifest?.imgBase || 'https://tcgplayer-cdn.tcgplayer.com/product/'}${id}_${size}.jpg`;
 
 export function rawPrices(id) {
   const a = state.prices[id] || [];
@@ -213,6 +219,7 @@ export function cardmarketUrl(card) {
   return `https://www.cardmarket.com/fr/OnePiece/Products/Search?searchString=${encodeURIComponent(card.num)}`;
 }
 export function tcgplayerUrl(card) {
+  if (card.cmOnly) return null;
   return `https://www.tcgplayer.com/product/${card.id}`;
 }
 // Ventes eBay terminées d'une carte notée (PSA 10 par défaut). Les annonces ne reprennent pas
@@ -220,7 +227,8 @@ export function tcgplayerUrl(card) {
 // pour ne pas exclure de ventes (« Dash Pack 2025 » devient « Dash Pack »,
 // « Illustration Box Vol.1 · Textured » devient « Illustration Box Vol.1 »).
 export function ebayGradedUrl(card, grade = 'PSA 10') {
-  const version = String(card.variant || '').split(' · ')[0].replace(/\b(19|20)\d{2}\b/g, '');
+  // « Cardmarket V.2 » ne veut rien dire sur eBay : sans version, la recherche reste large
+  const version = card.cmOnly ? '' : String(card.variant || '').split(' · ')[0].replace(/\b(19|20)\d{2}\b/g, '');
   const q = [card.name, card.num, version, grade].join(' ').replace(/\s+/g, ' ').trim();
   return `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(q)}&LH_Sold=1&LH_Complete=1`;
 }
