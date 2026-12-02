@@ -1,6 +1,6 @@
 // Interface : bandeau de la carte reconnue, vues (détail, lot, recherche, réglages), toast.
 import {
-  BASES, cardmarketUrl, changeOver, imgUrl, loadHistory, priceLabel, rawPrices, refPrice,
+  BASES, cardmarketUrl, changeOver, ebayGradedUrl, imgUrl, loadHistory, priceLabel, rawPrices, refPrice,
   secondaryLine, state, tcgplayerUrl, variantsOf,
 } from './data.js';
 import { drawChart, drawSpark } from './chart.js';
@@ -241,6 +241,7 @@ function renderDetail(card, onAdd) {
     h('div', { class: 'btn-row' },
       h('a', { class: 'btn', href: cardmarketUrl(card), target: '_blank', rel: 'noopener' }, 'Cardmarket ↗'),
       h('a', { class: 'btn', href: tcgplayerUrl(card), target: '_blank', rel: 'noopener' }, 'TCGplayer ↗'),
+      h('a', { class: 'btn', id: 'link-graded', href: ebayGradedUrl(card), target: '_blank', rel: 'noopener' }, 'Ventes PSA 10 (eBay) ↗'),
     ),
     h('p', { class: 'note' }, `Prix Cardmarket du ${fmtDate(state.asOf.cm)}, TCGplayer du ${fmtDate(state.asOf.tcg)}. 1 $ = ${state.fx.toFixed(3).replace('.', ',')} €.`),
   );

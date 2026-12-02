@@ -18,7 +18,8 @@ Le premier lancement télécharge le modèle de reconnaissance. Il reste ensuite
 
 - **Scan** : la carte reconnue s'affiche en haut avec son prix. Vérifier la version avant d'ajouter.
 - **Lot** : bouton « Ajouter » en bas ou double tap sur l'image. Total en bas, export CSV.
-- **Fiche d'une carte** : courbe de prix, moyennes Cardmarket, autres versions du même numéro.
+- **Fiche d'une carte** : courbe de prix, moyennes Cardmarket, autres versions du même numéro,
+  lien vers les ventes eBay de la carte notée PSA 10.
 - **Ma collection** : vue portefeuille (valeur totale, gain ou perte en € et en %, courbe,
   plus fortes hausses et baisses).
 - **Sauvegarde** : collection et lots restent sur l'appareil. Export et import d'un fichier

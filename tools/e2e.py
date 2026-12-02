@@ -161,6 +161,9 @@ with sync_playwright() as p:
     page.mouse.move(box["x"] + box["width"] * 0.6, box["y"] + box["height"] * 0.5)
     time.sleep(0.3)
     check(page.is_visible("#detail-body .tip"), "infobulle de la courbe au survol")
+    graded = page.get_attribute("#link-graded", "href") or ""
+    check(graded.startswith("https://www.ebay.com/sch/") and "LH_Sold=1" in graded and "PSA%2010" in graded,
+          "lien ventes PSA 10 (eBay)")
     page.screenshot(path=f"{OUT}/4-detail.png", full_page=False)
     page.locator("#detail-body").evaluate("el => el.scrollTo(0, 99999)")
     page.screenshot(path=f"{OUT}/5-detail-bas.png")

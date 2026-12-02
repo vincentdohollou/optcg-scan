@@ -176,3 +176,12 @@ export function cardmarketUrl(card) {
 export function tcgplayerUrl(card) {
   return `https://www.tcgplayer.com/product/${card.id}`;
 }
+// Ventes eBay terminées d'une carte notée (PSA 10 par défaut). Les annonces ne reprennent pas
+// les libellés TCGplayer mot pour mot : on garde la première partie de la version, sans l'année,
+// pour ne pas exclure de ventes (« Dash Pack 2025 » devient « Dash Pack »,
+// « Illustration Box Vol.1 · Textured » devient « Illustration Box Vol.1 »).
+export function ebayGradedUrl(card, grade = 'PSA 10') {
+  const version = String(card.variant || '').split(' · ')[0].replace(/\b(19|20)\d{2}\b/g, '');
+  const q = [card.name, card.num, version, grade].join(' ').replace(/\s+/g, ' ').trim();
+  return `https://www.ebay.com/sch/i.html?_nkw=${encodeURIComponent(q)}&LH_Sold=1&LH_Complete=1`;
+}
