@@ -288,6 +288,9 @@ let detailRange = 182;
 const hiddenSeries = new Set();
 
 export function openDetail(card, { onAdd } = {}) {
+  // Une courbe masquée d'un tap sur la légende le reste pour les autres versions de cette carte,
+  // mais pas pour la carte suivante (sinon Cardmarket disparaît sans qu'on comprenne pourquoi).
+  hiddenSeries.clear();
   openView('view-detail', () => renderDetail(card, onAdd));
 }
 
@@ -379,7 +382,12 @@ function renderDetail(card, onAdd) {
           onclick: () => { hiddenSeries.has(s.key) ? hiddenSeries.delete(s.key) : hiddenSeries.add(s.key); redraw(); },
         }, h('span', { class: 'sw', style: `background:${s.color}` }), `${s.label} ${last != null ? fmtEur(last) : ''}`);
       }));
-      drawChart(chartWrap, series.filter((s) => !hiddenSeries.has(s.key)), detailRange);
+      const shown = series.filter((s) => !hiddenSeries.has(s.key));
+      if (series.length && !shown.length) {
+        chartWrap.replaceChildren(h('div', { class: 'chart-empty' }, 'Courbes masquées : touche une source dans la légende pour la réafficher.'));
+        return;
+      }
+      drawChart(chartWrap, shown, detailRange);
     };
     redraw();
     if (!series.length) chartWrap.replaceChildren(h('div', { class: 'chart-empty' }, "Pas encore d'historique pour cette carte. Il se construit chaque jour."));

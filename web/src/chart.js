@@ -52,7 +52,10 @@ export function drawChart(wrap, series, days) {
   const pad = { l: 52, r: 12, t: 10, b: 24 };
   const allDays = visible.flatMap((s) => s.points.map((p) => p[0]));
   const end = Math.max(...allDays);
-  const start = days ? end - days : Math.min(...allDays);
+  // La fenêtre ne remonte pas avant le premier point : une carte sortie il y a deux semaines
+  // occupe toute la largeur au lieu d'être tassée à droite d'un axe de six mois vide.
+  const first = Math.min(...allDays);
+  const start = days ? Math.max(end - days, first) : first;
   // Points dans la fenêtre, avec la valeur au bord gauche pour la continuité
   const clipped = visible.map((s) => {
     const inside = s.points.filter((p) => p[0] >= start);
