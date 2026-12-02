@@ -174,6 +174,66 @@ export function clearCollection() {
   collectionChanged();
 }
 
+// ------------------------------------------------------------ Mode de scan et session
+// Deux modes : « lot » (estimer des cartes, le total s'additionne) et « coll » (ranger dans
+// ma collection). Le mode tient le temps de la session du navigateur : à chaque nouveau
+// lancement l'appli repart en mode Prix, le moins risqué (un ajout au lot ne touche pas la collection).
+const SK = { mode: 'opscan.mode', session: 'opscan.session' };
+function sload(key, fallback) {
+  try {
+    return JSON.parse(sessionStorage.getItem(key)) ?? fallback;
+  } catch {
+    return fallback;
+  }
+}
+function ssave(key, v) {
+  try {
+    sessionStorage.setItem(key, JSON.stringify(v));
+  } catch {
+    // stockage indisponible : on continue en mémoire
+  }
+}
+
+export const MODES = ['lot', 'coll'];
+let mode = MODES.includes(sload(SK.mode, 'lot')) ? sload(SK.mode, 'lot') : 'lot';
+const modeListeners = new Set();
+export const getMode = () => mode;
+export const onMode = (fn) => modeListeners.add(fn);
+export function setMode(m) {
+  if (!MODES.includes(m) || m === mode) return;
+  const prev = mode;
+  mode = m;
+  ssave(SK.mode, m);
+  for (const fn of modeListeners) fn(m, prev);
+}
+
+/**
+ * Session de scan : les cartes ajoutées à la collection depuis l'ouverture de l'appli,
+ * pour voir ce qu'on vient de ranger et corriger une erreur.
+ */
+export const session = sload(SK.session, null) || { startedAt: new Date().toISOString(), adds: [] };
+const saveSession = () => ssave(SK.session, session);
+
+/** Ajoute un exemplaire à la collection et le note dans la session. */
+export function collectFromScan(cardId) {
+  session.adds.push({ id: cardId, at: Date.now() });
+  saveSession();
+  addToCollection(cardId, 1);
+}
+/** Retire un exemplaire ajouté pendant la session (annulation ou correction). */
+export function uncollect(cardId) {
+  const i = session.adds.findLastIndex((a) => a.id === cardId);
+  if (i >= 0) session.adds.splice(i, 1);
+  saveSession();
+  setCollectionQty(cardId, ownedQty(cardId) - 1);
+}
+export function resetSession() {
+  session.startedAt = new Date().toISOString();
+  session.adds = [];
+  saveSession();
+  for (const fn of collectionListeners) fn(collection);
+}
+
 /**
  * Demande au navigateur de ne pas effacer les données de l'appli pour faire de la place
  * (sans effet si déjà accordé ou non pris en charge).

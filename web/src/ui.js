@@ -1,14 +1,14 @@
 // Interface : bandeau de la carte reconnue, vues (détail, lot, recherche, réglages), toast.
 import {
-  BASES, cardmarketUrl, changeOver, ebayGradedUrl, imgUrl, loadHistory, priceLabel, rawPrices, refPrice,
-  secondaryLine, state, tcgplayerUrl, variantsOf,
+  BASES, cardmarketUrl, changeOver, ebayGradedUrl, imgUrl, loadHistory, priceLabel, pricePair, rawPrices, refPrice,
+  state, tcgplayerUrl, variantsOf,
 } from './data.js';
-import { drawChart, drawSpark } from './chart.js';
+import { drawChart } from './chart.js';
 import { openCollection } from './collection.js';
-import { escapeHtml, fmtDate, fmtEur, fmtPct, fmtUsd, h, plural, todayEpochDay } from './format.js';
+import { escapeHtml, fmtDate, fmtEur, fmtPct, fmtUsd, h, plural } from './format.js';
 import {
-  addToCollection, addToLot, archive, archiveLot, deleteArchived, lot, lotCount, moveLotToCollection, onCollection,
-  onLot, ownedQty, restoreLot, setCollectionQty, undoAdd,
+  addToLot, archive, archiveLot, collectFromScan, deleteArchived, getMode, lot, lotCount, moveLotToCollection,
+  onCollection, onLot, ownedQty, resetSession, restoreLot, session, uncollect, undoAdd,
   setQty, setSetting, settings,
 } from './store.js';
 
@@ -30,6 +30,8 @@ export function openView(id, render) {
     return;
   }
   render?.();
+  // La dernière vue ouverte passe au-dessus des autres (ex. une fiche ouverte depuis le lot)
+  el.style.zIndex = String(20 + stack.length);
   el.hidden = false;
   stack.push(id);
   history.pushState({ view: id }, '');
@@ -51,10 +53,14 @@ export function toast(msg, action) {
   const t = $('toast');
   t.innerHTML = '';
   t.append(h('span', { class: 't-msg' }, msg));
-  if (action) t.append(h('button', { onclick: () => { action.fn(); t.hidden = true; } }, action.label));
+  if (action) t.append(h('button', { onclick: () => { action.fn(); t.hidden = true; document.body.classList.remove('has-toast'); } }, action.label));
   t.hidden = false;
+  document.body.classList.add('has-toast');
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), action ? 5000 : 2500);
+  toastTimer = setTimeout(() => {
+    t.hidden = true;
+    document.body.classList.remove('has-toast');
+  }, action ? 5000 : 2500);
 }
 
 // ------------------------------------------------------------ Bandeau du haut
@@ -82,81 +88,179 @@ function deltaEl(target, ch) {
 }
 
 let shownId = null;
-export function showResult(card, { tentative = false, alts = [], onPickAlt, ambiguous = false } = {}) {
+/** Bandeau du haut : nom de la carte et ses deux prix côte à côte. */
+export function showResult(card) {
   const box = $('result');
   if (!card) {
     box.classList.add('is-empty');
     shownId = null;
-    renderShownPrice();
     return;
   }
   box.classList.remove('is-empty');
-  box.classList.toggle('tentative', tentative);
-  if (shownId !== card.id) {
-    shownId = card.id;
-    const img = $('result-img');
-    img.src = imgUrl(card.id, '200w');
-    img.alt = `${card.name} ${card.num}`;
-    $('result-name').textContent = card.name;
-    $('result-meta').replaceChildren(...metaChips(card));
-    renderShownPrice();
-    $('result-sub').textContent = secondaryLine(card.id);
-    $('result-delta').textContent = '';
-    $('result-spark').innerHTML = '';
-    loadHistory(card.id).then((hist) => {
-      if (shownId !== card.id) return;
-      deltaEl($('result-delta'), changeOver(card.id, hist, 30));
-      const today = todayEpochDay();
-      const series = hist.e?.length >= 2 ? hist.e : (hist.u || []).map(([d, v]) => [d, v * state.fx]);
-      drawSpark($('result-spark'), series.filter(([d]) => d >= today - 90));
-    });
-  }
-  const altBox = $('result-alts');
-  const list = $('alts-list');
-  $('alts-label').textContent = ambiguous ? 'Même illustration, vérifie la version :' : 'Pas la bonne version ?';
-  altBox.classList.toggle('ambiguous', ambiguous);
-  const altCards = alts.map((id) => state.byId.get(id)).filter(Boolean);
-  altBox.hidden = !altCards.length;
-  list.replaceChildren(
-    ...altCards.map((c) =>
-      h('button', { class: 'alt', title: `${c.name} ${c.variant || ''} ${c.num}`, 'aria-label': `Choisir ${c.name} ${c.variant || ''} ${c.num}`, onclick: () => onPickAlt?.(c) },
-        h('img', { src: imgUrl(c.id, '200w'), alt: '', loading: 'lazy' })),
-    ),
-  );
+  if (shownId === card.id) return;
+  shownId = card.id;
+  $('result-name').textContent = card.name;
+  $('result-meta').replaceChildren(...metaChips(card));
+  renderPrices();
+  for (const id of ['p-cm-delta', 'p-tcg-delta']) deltaEl($(id), null);
+  loadHistory(card.id).then((hist) => {
+    if (shownId !== card.id) return;
+    deltaEl($('p-cm-delta'), changeOver(card.id, hist, 30, 'e'));
+    deltaEl($('p-tcg-delta'), changeOver(card.id, hist, 30, 'u'));
+  });
 }
 export const currentShown = () => shownId;
 onCollection(() => {
   const card = shownId && state.byId.get(shownId);
   if (card) $('result-meta').replaceChildren(...metaChips(card));
 });
-/** Source du prix affiché, en clair. */
-export function priceSource(id) {
-  const r = refPrice(id, settings.basis);
-  if (r.eur == null) return '';
-  if (r.source === 'tcg') return settings.basis === 'tcg' ? 'TCGplayer, converti en €' : 'TCGplayer converti (pas de prix Cardmarket)';
-  return `Cardmarket, ${BASES[settings.basis].short}${r.approx ? ', version incertaine' : ''}`;
+
+/** Taille du prix selon sa longueur, pour qu'il tienne dans sa colonne sans être coupé. */
+const sizeClass = (text) => (text.length >= 11 ? 'l11' : text.length >= 9 ? 'l9' : text.length >= 7 ? 'l7' : '');
+function setPrice(el, text, approx) {
+  el.className = `pval ${sizeClass(text)}`;
+  el.replaceChildren(...(approx ? [h('span', { class: 'approx', title: 'Version incertaine sur Cardmarket' }, '≈')] : []), text);
 }
 
-/** Prix de la carte affichée : bandeau du haut et bouton d'ajout. */
-function renderShownPrice() {
-  const btn = $('btn-add');
-  if (!shownId) {
-    btn.disabled = true;
-    $('add-label').textContent = 'Vise une carte';
-    $('add-price').textContent = '';
-    return;
+/** Les deux prix de la carte affichée. Celui qui compte dans les totaux est en couleur. */
+function renderPrices() {
+  if (!shownId) return;
+  const pp = pricePair(shownId, settings.basis);
+  const cmEl = $('p-cm');
+  if (pp.cm) {
+    setPrice(cmEl, fmtEur(pp.cm.eur), pp.cm.approx);
+    $('p-cm-sub').textContent = pp.cm.approx ? `${pp.cm.label}, version incertaine` : pp.cm.label;
+  } else {
+    cmEl.className = 'pval none';
+    cmEl.textContent = 'Pas de prix';
+    $('p-cm-sub').textContent = 'carte introuvable';
   }
-  const card = state.byId.get(shownId);
-  const label = priceLabel(shownId, settings.basis);
-  $('result-price').textContent = label;
-  $('result-src').textContent = priceSource(shownId);
-  btn.disabled = false;
-  $('add-label').textContent = `Ajouter ${card.name}`;
-  $('add-price').textContent = refPrice(shownId, settings.basis).eur == null ? '' : label;
+  const tcgEl = $('p-tcg');
+  if (pp.tcg) {
+    setPrice(tcgEl, fmtUsd(pp.tcg.usd), false);
+    $('p-tcg-sub').textContent = `≈ ${fmtEur(pp.tcg.eur)}`;
+  } else {
+    tcgEl.className = 'pval none';
+    tcgEl.textContent = 'Pas de prix';
+    $('p-tcg-sub').textContent = '';
+  }
+  document.querySelector('.pcol[data-src="cm"]').classList.toggle('ref', pp.refSource === 'cm');
+  document.querySelector('.pcol[data-src="tcg"]').classList.toggle('ref', pp.refSource === 'tcg');
 }
 
 export function refreshResultPrice() {
-  renderShownPrice();
+  renderPrices();
+}
+
+// ------------------------------------------------------------ Bande du bas : consignes ou versions
+let versionsKey = '';
+/** Consigne affichée quand il n'y a pas de version à choisir. */
+export function setBandHint(main, sub = '') {
+  const el = $('vhint');
+  if (el.dataset.k === `${main}|${sub}`) return;
+  el.dataset.k = `${main}|${sub}`;
+  fill(el, main, sub ? h('small', {}, sub) : null);
+}
+/**
+ * Versions possibles de la carte reconnue, en vignettes avec leurs prix. Ordre fixe (même
+ * numéro d'abord, par date de sortie) : la liste ne bouge pas sous le doigt pendant le scan.
+ */
+export function renderVersions(card, alts, ambiguous, onPick) {
+  const band = $('versions');
+  const ids = [...new Set([card?.id, ...(alts || [])])].filter((id) => id != null && state.byId.has(id));
+  const show = card && ids.length > 1;
+  const key = show ? `${card.id}|${ambiguous}|${ids.slice().sort().join(',')}|${settings.basis}` : '';
+  band.classList.toggle('ambiguous', Boolean(show && ambiguous));
+  $('vpick').hidden = !show;
+  $('vhint').hidden = Boolean(show);
+  if (key === versionsKey) return;
+  versionsKey = key;
+  if (!show) return;
+  const cards = ids.map((id) => state.byId.get(id)).sort((a, b) =>
+    (a.num === card.num ? 0 : 1) - (b.num === card.num ? 0 : 1) || (a.released || '').localeCompare(b.released || '') || a.id - b.id);
+  $('versions-label').textContent = ambiguous ? 'Même illustration : touche la bonne version' : 'Pas la bonne ? Touche la bonne carte';
+  $('versions-list').replaceChildren(...cards.slice(0, 6).map((c) => {
+    const usd = rawPrices(c.id).tcgMarket;
+    return h('button', { class: `vchip${c.id === card.id ? ' current' : ''}`, 'aria-pressed': String(c.id === card.id), onclick: () => onPick(c) },
+      h('img', { src: imgUrl(c.id, '200w'), alt: '', loading: 'lazy' }),
+      h('span', { class: 'vtxt' },
+        h('b', {}, c.num === card.num ? c.variant || 'Normale' : `${c.name} ${c.num}`),
+        h('span', { class: 'vp' }, priceLabel(c.id, settings.basis)),
+        h('span', { class: 'vu' }, usd != null ? fmtUsd(usd) : ''),
+      ));
+  }));
+}
+export function shakeVersions() {
+  const band = $('versions');
+  band.classList.remove('shake');
+  void band.offsetWidth;
+  band.classList.add('shake');
+}
+
+// ------------------------------------------------------------ Barre du bas : mode et destination
+export function renderBar() {
+  const m = getMode();
+  document.body.dataset.mode = m;
+  document.querySelectorAll('.mode-seg button').forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === m)));
+  if (m === 'coll') {
+    const s = sessionTotals();
+    // La couleur bleue dit déjà « collection » : pas de libellé, pour que tout tienne sur une ligne
+    $('dest-name').textContent = '';
+    $('dest-count').textContent = s.count ? `+${plural(s.count, 'carte', 'cartes')}` : '0 carte';
+    $('dest-total').textContent = `+${fmtEur(s.eur)}`;
+  } else {
+    const t = lotTotals();
+    $('dest-name').textContent = 'Lot';
+    $('dest-count').textContent = plural(t.count, 'carte', 'cartes');
+    $('dest-total').textContent = fmtEur(t.eur);
+  }
+}
+/** Ancien nom, gardé pour les autres modules. */
+export const renderLotBar = renderBar;
+export const openDest = () => (getMode() === 'coll' ? openSession() : openLot());
+
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+/**
+ * Animation d'ajout : l'image de la carte vole jusqu'au total en bas, qui grossit un instant,
+ * et le montant ajouté monte puis s'efface. Sans animation si le téléphone le demande.
+ */
+export function flyToDest(fromEl, src, amount) {
+  const to = $('dest-open');
+  const bump = () => {
+    to.classList.remove('bump');
+    void to.offsetWidth;
+    to.classList.add('bump');
+    if (!amount) return;
+    // Le montant ajouté apparaît en pastille au-dessus du total, puis s'efface
+    const tr = $('dest-total').getBoundingClientRect();
+    const tag = h('span', { class: 'float-amt' }, amount);
+    document.body.append(tag);
+    tag.style.left = `${Math.max(8, tr.right - tag.offsetWidth)}px`;
+    tag.style.top = `${tr.top - tag.offsetHeight - 6}px`;
+    setTimeout(() => tag.remove(), 950);
+  };
+  const fr = fromEl?.getBoundingClientRect();
+  if (reducedMotion() || !fr?.width || !src) {
+    bump();
+    return;
+  }
+  const tr = $('dest-total').getBoundingClientRect();
+  const clone = h('img', { class: 'fly', src, alt: '' });
+  Object.assign(clone.style, { left: `${fr.left}px`, top: `${fr.top}px`, width: `${fr.width}px`, height: `${fr.height}px` });
+  document.body.append(clone);
+  const dx = tr.left + tr.width / 2 - (fr.left + fr.width / 2);
+  const dy = tr.top + tr.height / 2 - (fr.top + fr.height / 2);
+  const anim = clone.animate([
+    { transform: 'translate(0, 0) scale(1) rotate(0deg)', opacity: 1 },
+    { transform: `translate(${dx * 0.8}px, ${dy * 0.8}px) scale(0.24) rotate(-6deg)`, opacity: 1, offset: 0.8 },
+    { transform: `translate(${dx}px, ${dy}px) scale(0.1) rotate(-8deg)`, opacity: 0.2 },
+  ], { duration: 480, easing: 'cubic-bezier(.2,.8,.2,1)' });
+  const done = () => {
+    clone.remove();
+    bump();
+  };
+  anim.onfinish = done;
+  anim.oncancel = done;
 }
 
 // ------------------------------------------------------------ Détail
@@ -209,14 +313,7 @@ function renderDetail(card, onAdd) {
         h('div', { class: 'big' }, ref.eur == null ? '-' : `${ref.approx ? '≈ ' : ''}${fmtEur(ref.eur)}`),
         h('div', { class: 'muted' }, ref.source === 'tcg' ? 'Prix TCGplayer converti en €' : BASES[settings.basis].label),
         delta,
-        h('div', { class: 'btn-row' },
-          h('button', { class: 'btn primary', onclick: () => onAdd ? onAdd(card) : addFromDetail(card) }, '+ Ajouter au lot'),
-          h('button', { class: 'btn', onclick: () => {
-            addToCollection(card.id, 1);
-            toast(`Ajouté à ta collection : ${card.name} (×${ownedQty(card.id)})`, { label: 'Annuler', fn: () => setCollectionQty(card.id, ownedQty(card.id) - 1) });
-            renderDetail(card, onAdd);
-          } }, '+ Ma collection'),
-        ),
+        detailButtons(card, onAdd),
         ownedQty(card.id) ? h('div', { class: 'muted' }, `Dans ta collection : ×${ownedQty(card.id)}`) : null,
       ),
     ),
@@ -272,7 +369,18 @@ function renderDetail(card, onAdd) {
 
 function addFromDetail(card) {
   const key = addToLot(card.id, 'manual');
-  toast(`Ajouté : ${card.name} (${priceLabel(card.id, settings.basis)})`, { label: 'Annuler', fn: () => undoAdd(key) });
+  toast(`Dans le lot : ${card.name} (${priceLabel(card.id, settings.basis)})`, { label: 'Annuler', fn: () => undoAdd(key) });
+}
+
+/** Boutons d'ajout de la fiche : la destination du mode en cours en premier. */
+function detailButtons(card, onAdd) {
+  const toLot = (primary) => h('button', { class: `btn${primary ? ' primary' : ''}`, onclick: () => (onAdd ? onAdd(card) : addFromDetail(card)) }, '+ Ajouter au lot');
+  const toColl = (primary) => h('button', { class: `btn${primary ? ' primary coll' : ''}`, onclick: () => {
+    collectFromScan(card.id);
+    toast(`Dans ta collection : ${card.name} (×${ownedQty(card.id)})`, { label: 'Annuler', fn: () => uncollect(card.id) });
+    renderDetail(card, onAdd);
+  } }, '+ Ma collection');
+  return h('div', { class: 'btn-row' }, getMode() === 'coll' ? [toColl(true), toLot(false)] : [toLot(true), toColl(false)]);
 }
 
 // ------------------------------------------------------------ Lot
@@ -290,12 +398,6 @@ export function lotTotals(basis = settings.basis) {
     if (p.tcgMarket != null) usd += p.tcgMarket * it.qty;
   }
   return { eur, usd, missing, approx, count: lotCount() };
-}
-
-export function renderLotBar() {
-  const t = lotTotals();
-  $('lot-count').textContent = plural(t.count, 'carte', 'cartes');
-  $('lot-total').textContent = fmtEur(t.eur);
 }
 
 export function openLot() {
@@ -408,9 +510,73 @@ function shareLot() {
 }
 
 onLot(() => {
-  renderLotBar();
+  renderBar();
   if (stack.at(-1) === 'view-lot') renderLot();
 });
+onCollection(() => {
+  renderBar();
+  if (stack.at(-1) === 'view-session') renderSession();
+});
+
+// ------------------------------------------------------------ Session (cartes ajoutées à la collection)
+export function sessionTotals(basis = settings.basis) {
+  let eur = 0;
+  for (const a of session.adds) eur += refPrice(a.id, basis).eur ?? 0;
+  return { eur, count: session.adds.length };
+}
+
+export function openSession() {
+  openView('view-session', renderSession);
+}
+
+function renderSession() {
+  const body = $('session-body');
+  const t = sessionTotals();
+  // Une ligne par carte, la plus récemment ajoutée en premier
+  const byId = new Map();
+  for (const a of session.adds) {
+    const e = byId.get(a.id) || { id: a.id, qty: 0, at: 0 };
+    e.qty += 1;
+    e.at = Math.max(e.at, a.at);
+    byId.set(a.id, e);
+  }
+  const items = [...byId.values()].sort((a, b) => b.at - a.at);
+  fill(body,
+    h('div', { class: 'lot-head' },
+      h('div', {},
+        h('div', { class: 'lot-total-big' }, `+${fmtEur(t.eur)}`),
+        h('div', { class: 'muted' }, `${plural(t.count, 'carte ajoutée', 'cartes ajoutées')} depuis l'ouverture de l'appli`),
+      ),
+    ),
+    items.length
+      ? h('ul', { class: 'lot-items' }, items.map((it) => {
+          const c = state.byId.get(it.id);
+          if (!c) return null;
+          const r = refPrice(it.id, settings.basis);
+          return h('li', { class: 'lot-item' },
+            h('img', { src: imgUrl(c.id, '200w'), alt: '', loading: 'lazy', onclick: () => openDetail(c) }),
+            h('div', { class: 'li-main', onclick: () => openDetail(c) },
+              h('div', { class: 'li-name' }, c.name),
+              h('div', { class: 'li-meta' }, [c.num, c.variant, c.rarity].filter(Boolean).join(' · ')),
+            ),
+            h('div', { class: 'li-price' },
+              r.eur == null ? '-' : `${r.approx ? '≈ ' : ''}${fmtEur(r.eur * it.qty)}`,
+              h('small', {}, `×${it.qty} ajoutée${it.qty > 1 ? 's' : ''}`),
+            ),
+            h('button', { class: 'btn', 'aria-label': 'Retirer un exemplaire de ma collection', onclick: () => {
+              uncollect(it.id);
+              toast(`Retirée de ta collection : ${c.name}`);
+            } }, '−'),
+          );
+        }))
+      : h('div', { class: 'empty-state' }, "Aucune carte ajoutée pour l'instant. En mode Collection, vise une carte, vérifie la version, puis tape deux fois sur l'image."),
+    h('p', { class: 'note' }, 'Le bouton − retire un exemplaire de ta collection (en cas d\'erreur de version, par exemple).'),
+    h('div', { class: 'btn-row' },
+      h('button', { class: 'btn primary coll', onclick: () => { history.back(); setTimeout(openCollection, 50); } }, 'Voir ma collection'),
+      items.length ? h('button', { class: 'btn', onclick: () => { resetSession(); toast('Nouvelle session : compteur remis à zéro'); } }, 'Remettre le compteur à zéro') : null,
+    ),
+  );
+}
 
 // ------------------------------------------------------------ Recherche
 export function openSearch(onPick) {
@@ -485,9 +651,9 @@ function renderSettings(onChange, info) {
   });
   const m = state.manifest;
   fill(body,
-    h('div', { class: 'field' }, h('label', {}, 'Prix de référence', h('small', {}, 'Utilisé en haut, dans le lot et à l\'export')), basisSel),
+    h('div', { class: 'field' }, h('label', {}, 'Prix de référence', h('small', {}, 'Le prix en couleur sur l\'écran de scan, celui des totaux (lot, collection) et de l\'export')), basisSel),
     check('vibrate', 'Vibration à la reconnaissance'),
-    check('sound', 'Son à l\'ajout au lot'),
+    check('sound', 'Son à l\'ajout', 'Une note pour le lot, deux pour la collection'),
     check('debug', 'Afficher les scores (diagnostic)'),
     h('div', { class: 'field stack' }, h('label', {}, 'Exigence de reconnaissance', h('small', {}, 'Vers la droite : moins d\'erreurs, mais il faut mieux cadrer')), h('div', { class: 'range-row' }, offset, offsetVal)),
     h('div', { class: 'section' }, 'Données'),

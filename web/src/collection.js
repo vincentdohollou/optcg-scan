@@ -182,7 +182,7 @@ function renderCollection() {
           h('div', { class: 'coll-tools' }, search, sortSel),
           list,
         ]
-      : h('div', { class: 'empty-state' }, "Ta collection est vide. Scanne tes cartes dans un lot, puis « Ranger dans ma collection » depuis le lot. Tu peux aussi ajouter une carte depuis sa fiche, ou ouvrir une sauvegarde."),
+      : h('div', { class: 'empty-state' }, "Ta collection est vide. Sur l'écran de scan, passe en mode « Collection » en bas, vise une carte puis tape deux fois sur l'image. Tu peux aussi ranger un lot entier depuis le lot, ajouter une carte depuis sa fiche, ou ouvrir une sauvegarde."),
 
     h('div', { class: 'section' }, 'Sauvegarde'),
     h('p', { class: `note${backupStale ? ' warn' : ''}` },

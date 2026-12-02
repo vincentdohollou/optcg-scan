@@ -22,19 +22,26 @@ Appli (web/, PWA, tout tourne dans le téléphone)
   camera.js   flux caméra, cadre de visée au format carte, découpe de la zone
   worker.js   onnxruntime-web (WASM) + recherche des plus proches voisins dans index.bin
   scanner.js  verrouillage d'une carte (seuils show/lock/high/margin)
-  ui.js       bandeau du haut, détail + courbe (chart.js), lot, recherche, réglages
+  ui.js       bandeau du haut (deux prix), bande des versions, barre du bas (modes), détail + courbe (chart.js), lot, session, recherche, réglages
   collection.js  « Ma collection » en vue portefeuille (valeur, gain/perte €/%, courbe, hausses/baisses), sauvegarde .json
   portfolio.js   calculs du portefeuille, purs et testés : courbes recalées sur le prix du jour, ruptures de données (x5) ignorées
-  store.js    tout l'état local (localStorage) : réglages, lot, archives, collection, format de sauvegarde
+  store.js    tout l'état local (localStorage) : réglages, lot, archives, collection, format de sauvegarde ; mode de scan et session (sessionStorage)
   sw.js       hors ligne + en-têtes COOP/COEP (multi-cœur pour l'inférence)
 shared/       code commun Node / navigateur : prétraitement, pooling, format d'index
 ```
 
 ## Règles importantes
 
-- **Pas d'ajout automatique au lot** (choix de Vincent) : tant que la reconnaissance n'est pas
-  fiable à 100 %, une carte n'entre dans le lot que par un geste (bouton « Ajouter » en bas ou
-  double tap sur l'image), après vérification visuelle de la version affichée en haut.
+- **Pas d'ajout automatique** (choix de Vincent) : tant que la reconnaissance n'est pas fiable
+  à 100 %, une carte n'entre dans le lot ou la collection que par un geste (bouton en bas ou
+  double tap sur l'image), après vérification visuelle de la version (image officielle dans le
+  cadre). Deux modes de scan : Prix (vers le lot) et Collection ; l'appli repart en mode Prix à
+  chaque lancement. Une carte ne s'ajoute qu'une fois par passage devant l'objectif ; si des
+  versions de même illustration ont des prix très différents, il faut choisir la version d'abord.
+- **Le cadre de visée ne doit pas bouger** quand une carte est reconnue (sinon la découpe change
+  sous la carte et la reconnaissance se perd) : hauteurs fixes `--panel-h`, `--bar-h`, `--band-h`
+  dans `styles.css`, utilisées par `Camera.layoutGuide()`. `tools/make-fakecam.py` reprend ces
+  valeurs pour placer la carte du test dans le cadre : les mettre à jour ensemble.
 
 - **Le prétraitement doit rester identique** entre `pipeline/lib/image-node.mjs` (galerie) et
   `web/src/camera.js` (caméra) : même marge intérieure (`inset`), même taille, même normalisation

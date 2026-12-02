@@ -1,5 +1,6 @@
 const eur = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'EUR' });
-const usd = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'USD' });
+// « 6,69 $ » plutôt que « 6,69 $US » : plus court, et le contexte (TCGplayer) lève l'ambiguïté.
+const usd = new Intl.NumberFormat('fr-FR', { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol' });
 const pctFmt = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
 const dateFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 const monthFmt = new Intl.DateTimeFormat('fr-FR', { month: 'short', timeZone: 'UTC' });

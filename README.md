@@ -16,8 +16,14 @@ Le premier lancement télécharge le modèle de reconnaissance. Il reste ensuite
 
 ## Fonctions
 
-- **Scan** : la carte reconnue s'affiche en haut avec son prix. Vérifier la version avant d'ajouter.
-- **Lot** : bouton « Ajouter » en bas ou double tap sur l'image. Total en bas, export CSV.
+- **Scan** : la carte reconnue s'affiche en haut avec ses deux prix côte à côte (Cardmarket
+  en €, TCGplayer en $). Son image officielle remplace la carte filmée dans le cadre, pour
+  vérifier la version ; appui long sur l'image pour revoir la caméra.
+- **Deux modes**, en bas de l'écran :
+  - **Prix** : le bouton ou un double tap sur l'image ajoute la carte au lot (total, export CSV) ;
+  - **Collection** : le bouton ou un double tap range la carte dans « Ma collection ».
+  Une même carte ne s'ajoute qu'une fois tant qu'elle reste dans le cadre (« +1 exemplaire »
+  pour en ajouter d'autres). Rien n'est ajouté sans geste.
 - **Fiche d'une carte** : courbe de prix, moyennes Cardmarket, autres versions du même numéro,
   lien vers les ventes eBay de la carte notée PSA 10.
 - **Ma collection** : vue portefeuille (valeur totale, gain ou perte en € et en %, courbe,

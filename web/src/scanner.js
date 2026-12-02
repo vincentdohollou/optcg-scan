@@ -85,6 +85,7 @@ export class Tracker {
     if (!strong && !confirmed) return { state: 'tentative', best, margin };
     const isNew = this.lockedId !== best.id;
     this.lockedId = best.id;
+    this.armed = false; // une carte est là : il faudra un cadre vide pour réarmer
     const alts = top
       .slice(1)
       .filter((t) => this.byId.get(t.id)?.num === num || t.score >= best.score - 0.05)

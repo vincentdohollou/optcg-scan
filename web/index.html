@@ -16,31 +16,30 @@
   </head>
   <body>
     <div id="app">
-      <!-- Carte reconnue (en haut) -->
+      <!-- Carte reconnue et ses deux prix (hauteur fixe : le cadre de visée ne bouge jamais) -->
       <header id="result" class="result is-empty" aria-live="polite">
         <div class="result-empty">
           <strong>Vise une carte</strong>
-          <span>La carte reconnue et son prix s'affichent ici.</span>
+          <span>Son nom et ses prix Cardmarket et TCGplayer s'affichent ici.</span>
         </div>
-        <div class="result-card">
-          <button class="result-thumb" id="result-thumb" aria-label="Voir le détail de la carte">
-            <img id="result-img" alt="" />
-          </button>
-          <div class="result-info">
-            <div class="result-title"><span id="result-name"></span></div>
-            <div class="result-meta" id="result-meta"></div>
-            <div class="result-price">
-              <strong id="result-price"></strong>
-              <span id="result-delta" class="delta"></span>
-            </div>
-            <div class="result-src" id="result-src"></div>
-            <div class="result-sub" id="result-sub"></div>
-            <svg id="result-spark" class="spark" viewBox="0 0 120 28" preserveAspectRatio="none" aria-hidden="true"></svg>
+        <button id="result-head" class="result-head" aria-label="Voir la fiche de la carte">
+          <span id="result-name" class="rname"></span>
+          <span id="result-meta" class="result-meta"></span>
+          <span class="chev" aria-hidden="true">›</span>
+        </button>
+        <div class="prices" id="prices">
+          <div class="pcol" data-src="cm">
+            <span class="plabel">Cardmarket</span>
+            <strong class="pval" id="p-cm"></strong>
+            <span class="psub" id="p-cm-sub"></span>
+            <span class="delta pill" id="p-cm-delta"></span>
           </div>
-        </div>
-        <div class="result-alts" id="result-alts" hidden>
-          <span id="alts-label">Pas la bonne version ?</span>
-          <div class="alts-list" id="alts-list"></div>
+          <div class="pcol" data-src="tcg">
+            <span class="plabel">TCGplayer</span>
+            <strong class="pval" id="p-tcg"></strong>
+            <span class="psub" id="p-tcg-sub"></span>
+            <span class="delta pill" id="p-tcg-delta"></span>
+          </div>
         </div>
       </header>
 
@@ -48,10 +47,18 @@
       <main id="stage">
         <video id="video" playsinline muted autoplay></video>
         <div id="guide" class="guide">
+          <img id="ref-img" class="ref-img" alt="" />
           <i class="c tl"></i><i class="c tr"></i><i class="c bl"></i><i class="c br"></i>
-          <div id="price-tag" class="price-tag" hidden><strong id="price-tag-value"></strong><span id="price-tag-name"></span></div>
+          <span id="ref-tag" class="ref-tag" hidden></span>
         </div>
-        <div id="hint" class="hint">Place la carte dans le cadre</div>
+        <!-- Bande du bas : consignes, ou les versions possibles de la carte -->
+        <div id="versions" class="vband">
+          <div id="vhint" class="vhint">Place la carte dans le cadre</div>
+          <div id="vpick" class="vpick" hidden>
+            <span id="versions-label" class="versions-label"></span>
+            <div id="versions-list" class="versions-list"></div>
+          </div>
+        </div>
         <div id="paused" class="paused" hidden>En pause, touche pour reprendre</div>
         <div id="cam-error" class="cam-error" hidden></div>
         <div class="stage-tools">
@@ -74,19 +81,24 @@
         <div id="debug" class="debug" hidden></div>
       </main>
 
-      <!-- Ajout au lot (à portée de pouce) et lot en cours -->
-      <footer id="lotbar">
+      <!-- Ajout (à portée de pouce), choix du mode et destination en cours -->
+      <footer id="bar">
         <button id="btn-add" class="btn-add" disabled>
           <span class="add-plus" aria-hidden="true">+</span>
           <span id="add-label" class="add-label">Vise une carte</span>
-          <strong id="add-price" class="add-price"></strong>
         </button>
-        <button id="lot-open" class="lot-open">
-          <span class="lot-label">Lot</span>
-          <span id="lot-count">0 carte</span>
-          <strong id="lot-total">0,00 €</strong>
-          <span class="chev" aria-hidden="true">›</span>
-        </button>
+        <div class="bar-row">
+          <div class="mode-seg" role="group" aria-label="Mode de scan">
+            <button data-mode="lot" aria-pressed="true">Prix</button>
+            <button data-mode="coll" aria-pressed="false">Collection</button>
+          </div>
+          <button id="dest-open" class="dest-open">
+            <span id="dest-name" class="dest-name">Lot</span>
+            <span id="dest-count" class="dest-count">0 carte</span>
+            <strong id="dest-total" class="dest-total">0,00 €</strong>
+            <span class="chev" aria-hidden="true">›</span>
+          </button>
+        </div>
       </footer>
     </div>
 
@@ -106,6 +118,15 @@
         <h2>Lot en cours</h2>
       </div>
       <div class="view-body" id="lot-body"></div>
+    </section>
+
+    <!-- Session de scan en mode Collection -->
+    <section id="view-session" class="view" hidden>
+      <div class="view-head">
+        <button class="back" data-close aria-label="Fermer">‹</button>
+        <h2>Ajoutées à ma collection</h2>
+      </div>
+      <div class="view-body" id="session-body"></div>
     </section>
 
     <!-- Collection -->

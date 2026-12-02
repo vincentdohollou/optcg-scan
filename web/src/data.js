@@ -106,6 +106,23 @@ export function refPrice(id, basis = 'trend') {
   return { eur: null, source: null, approx: false };
 }
 
+/**
+ * Les deux prix d'une carte, pour les afficher côte à côte sur la même carte :
+ * Cardmarket (en €, selon la base choisie) et TCGplayer (en $, avec l'équivalent en €).
+ * refSource dit lequel compte dans les totaux (le lot, la collection).
+ */
+export function pricePair(id, basis = 'trend') {
+  const p = rawPrices(id);
+  const card = state.byId.get(id);
+  const cmBasis = basis === 'tcg' ? 'trend' : basis;
+  const cm = { trend: p.cmTrend ?? p.cmAvg7, avg7: p.cmAvg7 ?? p.cmTrend, avg30: p.cmAvg30 ?? p.cmTrend, low: p.cmLow ?? p.cmTrend }[cmBasis];
+  return {
+    cm: cm == null ? null : { eur: cm, approx: (card?.cmQ ?? 0) <= 1, label: BASES[cmBasis].short },
+    tcg: p.tcgMarket == null ? null : { usd: p.tcgMarket, eur: p.tcgMarket * state.fx },
+    refSource: refPrice(id, basis).source,
+  };
+}
+
 export function priceLabel(id, basis) {
   const r = refPrice(id, basis);
   if (r.eur == null) return 'Prix inconnu';
@@ -147,12 +164,13 @@ export function valueAt(series, day) {
 }
 
 /**
- * Variation sur `days` jours de la série de référence (Cardmarket, sinon TCGplayer).
+ * Variation sur `days` jours de la série de référence (Cardmarket, sinon TCGplayer), ou de la
+ * série demandée (`key` : 'e' Cardmarket, 'u' TCGplayer).
  * Repli : tendance vs moyenne 30 j du guide Cardmarket quand l'historique est trop court.
  */
-export function changeOver(id, hist, days = 30) {
+export function changeOver(id, hist, days = 30, key = null) {
   const today = todayEpochDay();
-  const s = cleanShape(hist?.e?.length ? hist.e : hist?.u);
+  const s = cleanShape(key ? hist?.[key] : hist?.e?.length ? hist.e : hist?.u);
   if (s?.length >= 2) {
     const first = s[0][0];
     if (today - first >= days - 3) {
@@ -161,6 +179,7 @@ export function changeOver(id, hist, days = 30) {
       if (now && then) return { ratio: now / then - 1, label: `${days} j` };
     }
   }
+  if (key === 'u') return null;
   const p = rawPrices(id);
   if (p.cmTrend && p.cmAvg30) return { ratio: p.cmTrend / p.cmAvg30 - 1, label: 'vs moy. 30 j' };
   return null;

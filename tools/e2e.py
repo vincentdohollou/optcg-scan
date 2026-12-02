@@ -49,53 +49,80 @@ with sync_playwright() as p:
     page.wait_for_selector("#boot", state="hidden", timeout=60000)
     check(True, "chargement terminé")
 
-    # Carte A reconnue en haut
+    def wait_lock(card, fresh=False, timeout=30000):
+        """Attend que la carte soit reconnue (cadre vert). fresh : au début d'un passage devant l'objectif."""
+        if fresh:
+            page.wait_for_function("() => document.getElementById('app').dataset.scan === 'none'", timeout=timeout)
+        page.wait_for_function(
+            "n => document.getElementById('app').dataset.scan === 'locked' && document.getElementById('result-name').textContent === n",
+            arg=card["name"], timeout=timeout,
+        )
+
+    def double_tap():
+        g = page.locator("#guide").bounding_box()
+        x, y = g["x"] + g["width"] / 2, g["y"] + g["height"] / 2
+        page.mouse.click(x, y)
+        page.mouse.click(x, y)
+
+    dest = lambda: page.inner_text("#dest-count")
+
+    # Avant toute carte : position du cadre, qui ne doit plus bouger ensuite
+    page.wait_for_function("() => document.getElementById('app').dataset.scan === 'none'", timeout=30000)
+    guide_before = page.locator("#guide").bounding_box()
+    check(page.evaluate("document.body.dataset.mode") == "lot", "mode Prix par défaut")
+
+    # Carte A reconnue : nom, deux prix côte à côte, image officielle dans le cadre
     t0 = time.time()
-    page.wait_for_function(
-        "n => !document.getElementById('result').classList.contains('is-empty') && document.getElementById('result-name').textContent === n",
-        arg=A["name"],
-        timeout=30000,
-    )
+    wait_lock(A)
     check(True, f"carte A reconnue ({A['name']} {A['num']}) en {time.time() - t0:.1f} s après chargement")
     meta = page.inner_text("#result-meta")
     check(A["num"] in meta, f"numéro affiché : {meta!r}")
-    price = page.inner_text("#result-price")
-    check("€" in price, f"prix affiché : {price!r}")
+    cm, tcg = page.inner_text("#p-cm"), page.inner_text("#p-tcg")
+    check("€" in cm and "$" in tcg, f"deux prix côte à côte : Cardmarket {cm!r}, TCGplayer {tcg!r}")
+    check(page.locator(".pcol.ref").count() == 1, "un seul prix en couleur (celui qui compte dans les totaux)")
+    src = page.get_attribute("#ref-img", "src") or ""
+    check(page.evaluate("document.getElementById('guide').classList.contains('has-ref')") and str(A["id"]) in src,
+          f"image officielle dans le cadre : {src.rsplit('/', 1)[-1]!r}")
+    guide_after = page.locator("#guide").bounding_box()
+    check(guide_before == guide_after, f"le cadre ne bouge pas à la reconnaissance ({guide_after['width']:.0f} x {guide_after['height']:.0f})")
     page.screenshot(path=f"{OUT}/1-scan.png")
 
-    # Prix posé sur la carte filmée + bouton d'ajout actif avec le prix
-    check(page.is_visible("#price-tag"), f"prix sur la carte filmée : {page.inner_text('#price-tag-value')!r}")
-    check(page.is_enabled("#btn-add") and "€" in page.inner_text("#add-price"), f"bouton d'ajout : {page.inner_text('#btn-add')!r}")
-
-    # Ajout volontaire : bouton, puis double tap sur l'image (même carte -> quantité 2, une seule ligne)
+    # Mode Prix : bouton, double tap refusé sur la même carte, « +1 exemplaire », annuler
+    wait_lock(A, fresh=True)
+    label = page.inner_text("#add-label")
+    check(label == "Ajouter au lot", f"bouton : {label!r}")
     page.click("#btn-add")
-    page.wait_for_function("() => document.getElementById('lot-count').textContent.startsWith('1 ')", timeout=5000)
+    page.wait_for_function("() => document.getElementById('dest-count').textContent.startsWith('1 ')", timeout=5000)
     check(True, "bouton : 1 carte dans le lot")
-    box = page.locator("#stage").bounding_box()
-    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + 60)
-    page.mouse.click(box["x"] + box["width"] / 2, box["y"] + 60)
-    page.wait_for_function("() => document.getElementById('lot-count').textContent.startsWith('2 ')", timeout=5000)
-    check(True, "double tap : 2 cartes dans le lot")
+    time.sleep(0.65)
+    double_tap()
+    page.wait_for_function("() => document.getElementById('toast').innerText.includes('Déjà ajoutée')", timeout=3000)
+    check(dest().startswith("1 "), f"double tap sur la même carte refusé (pas de doublon) : {dest()!r}")
+    check(page.inner_text("#add-label").startswith("+1 exemplaire"), f"bouton après ajout : {page.inner_text('#add-label')!r}")
+    page.click("#btn-add")
+    page.wait_for_function("() => document.getElementById('dest-count').textContent.startsWith('2 ')", timeout=5000)
+    check("Dans le lot ×2" in page.inner_text("#ref-tag"), f"étiquette sur l'image : {page.inner_text('#ref-tag')!r}")
     page.screenshot(path=f"{OUT}/2-ajout.png")
-    # Annuler retire un exemplaire
     page.click("#toast button")
-    page.wait_for_function("() => document.getElementById('lot-count').textContent.startsWith('1 ')", timeout=5000)
+    page.wait_for_function("() => document.getElementById('dest-count').textContent.startsWith('1 ')", timeout=5000)
     check(True, "annuler : retour à 1 carte")
-    # Rien n'est ajouté tout seul quand une autre carte passe devant l'objectif
-    page.wait_for_function(
-        "n => document.getElementById('result-name').textContent === n", arg=B["name"], timeout=30000
-    )
-    count = page.inner_text("#lot-count")
-    check(count.startswith("1 "), f"carte B reconnue sans ajout automatique : {count!r}")
+
+    # Rien n'est ajouté tout seul quand une autre carte passe ; carte B : double tap, puis +1
+    wait_lock(B, fresh=True)
+    check(dest().startswith("1 "), f"carte B reconnue sans ajout automatique : {dest()!r}")
+    time.sleep(0.3)
+    page.screenshot(path=f"{OUT}/1b-carte-b.png")
+    double_tap()
+    page.wait_for_function("() => document.getElementById('dest-count').textContent.startsWith('2 ')", timeout=5000)
+    check(True, "double tap sur une nouvelle carte : ajoutée")
+    time.sleep(0.65)
     page.click("#btn-add")
-    page.wait_for_function("() => document.getElementById('lot-count').textContent.startsWith('2 ')", timeout=5000)
-    page.click("#btn-add")
-    page.wait_for_function("() => document.getElementById('lot-count').textContent.startsWith('3 ')", timeout=5000)
+    page.wait_for_function("() => document.getElementById('dest-count').textContent.startsWith('3 ')", timeout=5000)
     check(True, "carte B ajoutée deux fois : 3 cartes")
     time.sleep(2.6)  # laisse disparaître le message
 
     # Vue du lot
-    page.click("#lot-open")
+    page.click("#dest-open")
     page.wait_for_selector("#view-lot:not([hidden])")
     time.sleep(0.4)
     total = page.inner_text(".lot-total-big")
@@ -103,11 +130,43 @@ with sync_playwright() as p:
     lines = page.locator(".lot-items").first.locator(".lot-item").count()
     check(lines == 2, f"une ligne par carte : {lines} lignes")
     page.screenshot(path=f"{OUT}/3-lot.png")
+    page.go_back()
+    page.wait_for_selector("#view-lot", state="hidden")
+
+    # Mode Collection : le double tap range directement dans la collection, avec animation
+    page.click(".mode-seg button[data-mode=coll]")
+    check(page.evaluate("document.body.dataset.mode") == "coll", "mode Collection")
+    wait_lock(A, fresh=True)
+    check(page.inner_text("#add-label") == "Ajouter à ma collection", f"bouton en mode Collection : {page.inner_text('#add-label')!r}")
+    double_tap()
+    page.wait_for_function("() => document.getElementById('dest-count').textContent.startsWith('+1 ')", timeout=5000)
+    flew = page.evaluate("!!document.querySelector('.fly')")
+    check(True, f"double tap : carte dans la collection, session {dest()!r} (animation en cours : {flew})")
+    check("Dans ta collection" in page.inner_text("#ref-tag"), f"étiquette : {page.inner_text('#ref-tag')!r}")
+    time.sleep(0.25)
+    page.screenshot(path=f"{OUT}/2b-collection-ajout.png")
+    time.sleep(0.6)
+    page.click("#dest-open")
+    page.wait_for_selector("#view-session:not([hidden])")
+    n = page.locator("#session-body .lot-item").count()
+    check(n == 1, f"vue de la session : {n} ligne")
+    time.sleep(0.5)
+    page.screenshot(path=f"{OUT}/2c-session.png")
+    page.locator("#session-body .lot-item button").first.click()
+    page.wait_for_selector("#session-body .empty-state", timeout=5000)
+    check(True, "retirer depuis la session : la carte sort de la collection")
+    page.go_back()
+    page.wait_for_selector("#view-session", state="hidden")
+    page.click(".mode-seg button[data-mode=lot]")
+    check(page.evaluate("document.body.dataset.mode") == "lot", "retour au mode Prix")
+    time.sleep(2.6)
 
     # Collection : ranger le lot, sauvegarder dans un fichier, vider, restaurer depuis le fichier
     page.on("dialog", lambda d: d.accept())
+    page.click("#dest-open")
+    page.wait_for_selector("#view-lot:not([hidden])")
     page.get_by_role("button", name="Ranger dans ma collection").click()
-    page.wait_for_function("() => document.getElementById('lot-count').textContent.startsWith('0 ')", timeout=5000)
+    page.wait_for_function("() => document.getElementById('dest-count').textContent.startsWith('0 ')", timeout=5000)
     check(True, "lot rangé dans la collection (lot vidé)")
     page.go_back()
     page.wait_for_selector("#view-lot", state="hidden")
@@ -154,7 +213,7 @@ with sync_playwright() as p:
     page.wait_for_selector("#view-collection", state="hidden")
 
     # Détail + courbe
-    page.click("#result-thumb")
+    page.click("#result-head")
     page.wait_for_selector("#view-detail:not([hidden])")
     page.wait_for_selector("#detail-body .chart-wrap svg", timeout=10000)
     box = page.locator("#detail-body .chart-wrap svg").bounding_box()

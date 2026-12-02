@@ -2,11 +2,15 @@
 import { Camera } from './camera.js';
 import { openCollection } from './collection.js';
 import { Recognizer, Tracker } from './scanner.js';
-import { loadCatalog, loadManifest, priceLabel, refPrice, state, url } from './data.js';
-import { addToLot, onSettings, settings, undoAdd } from './store.js';
+import { imgUrl, loadCatalog, loadManifest, refPrice, state, url, variantsOf } from './data.js';
+import { fmtEur } from './format.js';
 import {
-  currentShown, onViews, openDetail, openLot, openSearch, openSettings, refreshResultPrice,
-  renderLotBar, showResult, toast, viewsOpen,
+  addToLot, collectFromScan, getMode, lot, onCollection, onLot, onMode, onSettings, ownedQty, session, setMode,
+  settings, uncollect, undoAdd,
+} from './store.js';
+import {
+  currentShown, flyToDest, onViews, openDest, openDetail, openSearch, openSession, openSettings, refreshResultPrice,
+  renderBar, renderVersions, sessionTotals, setBandHint, shakeVersions, showResult, toast, viewsOpen,
 } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
@@ -56,16 +60,22 @@ function registerSW() {
   // reconnaissance tourne alors sur un seul cœur. Dès l'ouverture suivante elle en utilise plusieurs.
 }
 
-// ------------------------------------------------------------ Reconnaissance
+// ------------------------------------------------------------ État du scan
 const camera = new Camera($('video'), $('guide'), $('stage'));
 let recognizer = null;
 let tracker = null;
 let ready = false;
 let paused = false;
 let engineInfo = '';
-let pinned = null; // { card, fromNum } : version choisie à la main pour la carte présente
-let seenNum = null; // numéro de la carte actuellement reconnue
 let audio = null;
+
+let scan = 'none'; // dernier état : none | tentative | locked
+let lastLockAt = -1e9;
+let current = null; // { card, ambiguous, needsChoice, alts } : carte affichée
+let pinned = null; // { card, fromNum, manual } : version choisie à la main
+let seenNum = null; // numéro de la carte présente dans le cadre
+let added = null; // { id } : carte déjà ajoutée pendant qu'elle est dans le cadre
+let lastAddAt = -1e9;
 
 const thresholds = () => {
   const t = state.manifest.thresholds;
@@ -73,92 +83,225 @@ const thresholds = () => {
   return { show: t.show + o, lock: t.lock + o, high: t.high + o, margin: t.margin };
 };
 
-function feedback(kind) {
-  if (settings.vibrate && navigator.vibrate) navigator.vibrate(kind === 'add' ? [20, 40, 20] : 25);
-  if (kind === 'add' && settings.sound) {
-    try {
-      audio ??= new AudioContext();
+/** Une carte est-elle reconnue en ce moment (tolère une image ratée) ? */
+const isLive = () => scan === 'locked' || performance.now() - lastLockAt < 400;
+const shownCard = () => state.byId.get(currentShown()) || null;
+const canAdd = () => Boolean(shownCard()) && (isLive() || Boolean(pinned?.manual));
+const needsChoice = () => Boolean(current?.needsChoice) && !pinned;
+const qtyIn = (id) => (getMode() === 'coll' ? ownedQty(id) : lot.items.find((x) => x.id === id)?.qty || 0);
+
+// ------------------------------------------------------------ Retours (vibration, son)
+function beep(freqs) {
+  try {
+    audio ??= new AudioContext();
+    freqs.forEach((f, i) => {
+      const t = audio.currentTime + i * 0.08;
       const o = audio.createOscillator();
       const g = audio.createGain();
-      o.frequency.value = 880;
-      g.gain.setValueAtTime(0.08, audio.currentTime);
-      g.gain.exponentialRampToValueAtTime(0.0001, audio.currentTime + 0.12);
+      o.frequency.value = f;
+      g.gain.setValueAtTime(0.08, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + 0.1);
       o.connect(g).connect(audio.destination);
-      o.start();
-      o.stop(audio.currentTime + 0.13);
-    } catch {
-      // son indisponible
-    }
+      o.start(t);
+      o.stop(t + 0.11);
+    });
+  } catch {
+    // son indisponible
   }
 }
-
-function setHint(text) {
-  $('hint').textContent = text;
+const VIBRATE = { lock: 15, lot: 20, coll: [20, 40, 20], refused: [10, 30, 10, 30, 10] };
+function feedback(kind) {
+  // La vibration n'existe pas sur iPhone (Safari) : le son et l'animation suffisent seuls.
+  if (settings.vibrate && navigator.vibrate) navigator.vibrate(VIBRATE[kind] ?? 20);
+  if (settings.sound && kind === 'lot') beep([880]);
+  if (settings.sound && kind === 'coll') beep([660, 990]);
 }
 
-function pickAlt(card) {
-  pinned = { card, fromNum: seenNum };
-  display(card, []);
+// ------------------------------------------------------------ Image officielle dans le cadre
+// Une fois la carte reconnue, son image officielle (haute définition) prend la place de la
+// carte filmée, à la même taille : c'est là qu'on vérifie la version. Appui long = la caméra.
+let refId = null;
+function showRef(card) {
+  const img = $('ref-img');
+  if (refId !== card.id) {
+    refId = card.id;
+    img.src = imgUrl(card.id, '200w');
+    const hi = new Image();
+    hi.src = imgUrl(card.id, 'in_1000x1000');
+    hi.decode().then(() => {
+      if (refId === card.id) img.src = hi.src;
+    }).catch(() => {});
+  }
+  $('guide').classList.add('has-ref');
+  renderRefTag();
 }
-
-function display(card, alts, ambiguous = false) {
-  showResult(card, { alts: alts.filter((id) => id !== card.id), onPickAlt: pickAlt, ambiguous });
-  if (!$('price-tag').hidden) showTag(card);
+function hideRef() {
+  refId = null;
+  $('guide').classList.remove('has-ref');
+  $('ref-tag').hidden = true;
 }
-
-// ------------------------------------------------------------ Prix posé sur la carte filmée
-function showTag(card) {
-  $('price-tag-value').textContent = priceLabel(card.id, settings.basis);
-  $('price-tag-name').textContent = [card.name, card.variant].filter(Boolean).join(' · ');
-  $('price-tag').hidden = false;
-}
-function hideTag() {
-  $('price-tag').hidden = true;
-}
-
-// ------------------------------------------------------------ Ajout au lot (toujours volontaire)
-let addedTimer = null;
-function addCurrent() {
-  const card = state.byId.get(currentShown());
-  if (!card) {
-    toast('Vise d\'abord une carte');
+/** Étiquette en haut de l'image : la version, ou « ✓ Dans le lot ×2 » après un ajout. */
+function renderRefTag() {
+  const tag = $('ref-tag');
+  const card = current?.card;
+  if (!card || !refId) {
+    tag.hidden = true;
     return;
   }
-  const key = addToLot(card.id, 'manual');
-  feedback('add');
+  tag.className = 'ref-tag';
+  if (added?.id === card.id) {
+    tag.classList.add('added');
+    tag.textContent = `✓ ${getMode() === 'coll' ? 'Dans ta collection' : 'Dans le lot'} ×${qtyIn(card.id)}`;
+  } else if (variantsOf(card).length > 1) {
+    tag.classList.toggle('ambiguous', needsChoice());
+    tag.textContent = card.variant || 'Normale';
+  } else {
+    tag.hidden = true;
+    return;
+  }
+  tag.hidden = false;
+}
+function shake(el) {
+  el.classList.remove('shake');
+  void el.offsetWidth;
+  el.classList.add('shake');
+}
+
+// ------------------------------------------------------------ Bouton d'ajout et consignes
+function renderAddButton() {
   const btn = $('btn-add');
-  btn.classList.add('added');
-  $('add-label').textContent = 'Ajouté au lot';
-  clearTimeout(addedTimer);
-  addedTimer = setTimeout(() => {
-    btn.classList.remove('added');
-    refreshResultPrice();
-  }, 900);
+  const card = shownCard();
+  const coll = getMode() === 'coll';
+  btn.classList.remove('choose', 'again');
+  let label;
+  if (!card || !canAdd()) {
+    label = 'Vise une carte';
+    btn.disabled = true;
+  } else {
+    btn.disabled = false;
+    if (needsChoice()) {
+      label = 'Choisis la version en bas';
+      btn.classList.add('choose');
+    } else if (added?.id === card.id) {
+      label = `+1 exemplaire (×${qtyIn(card.id)})`;
+      btn.classList.add('again');
+    } else label = coll ? 'Ajouter à ma collection' : 'Ajouter au lot';
+  }
+  $('add-label').textContent = label;
+}
+
+function renderHint() {
+  const coll = getMode() === 'coll';
+  if (scan === 'tentative') setBandHint('Analyse…');
+  else if (scan === 'locked' || pinned?.manual) {
+    const card = shownCard();
+    if (card && added?.id === card.id) setBandHint('Déjà ajoutée', 'Retire la carte pour scanner la suivante, ou touche « +1 exemplaire »');
+    else setBandHint(coll ? 'Double tap sur l\'image : dans ta collection' : 'Double tap sur l\'image : dans le lot', 'Appui long sur l\'image : voir la caméra');
+  } else setBandHint('Place la carte dans le cadre');
+}
+
+function refresh() {
+  $('result').classList.toggle('stale', !canAdd() && Boolean(shownCard()));
+  renderAddButton();
+  renderRefTag();
+  renderHint();
+}
+
+// ------------------------------------------------------------ Ajout (toujours volontaire)
+function nudge(msg, el) {
+  feedback('refused');
+  if (el) shake(el);
+  toast(msg);
+}
+
+/** Ajoute la carte affichée au lot ou à la collection, selon le mode. `how` : 'tap' ou 'button'. */
+function addCurrent(how) {
+  const now = performance.now();
+  if (now - lastAddAt < 600) return; // un triple tap nerveux ne compte qu'une fois
+  const card = shownCard();
+  if (!card || !canAdd()) {
+    nudge('Vise la carte à ajouter : le cadre doit passer au vert');
+    return;
+  }
+  if (needsChoice()) {
+    shakeVersions();
+    nudge('Plusieurs versions ont la même illustration : touche la bonne en bas');
+    return;
+  }
+  // Une même carte physique ne s'ajoute qu'une fois par double tap ; le bouton « +1 » en ajoute d'autres.
+  if (how === 'tap' && added?.id === card.id) {
+    nudge('Déjà ajoutée : retire la carte, ou touche « +1 exemplaire »', $('ref-tag'));
+    return;
+  }
+  lastAddAt = now;
+  const coll = getMode() === 'coll';
+  let undo;
+  if (coll) {
+    collectFromScan(card.id);
+    undo = () => uncollect(card.id);
+  } else {
+    const key = addToLot(card.id, 'manual');
+    undo = () => undoAdd(key);
+  }
+  added = { id: card.id };
+  feedback(coll ? 'coll' : 'lot');
   const guide = $('guide');
   guide.classList.remove('flash');
   void guide.offsetWidth; // relance l'animation
   guide.classList.add('flash');
-  toast(`Ajouté : ${card.name} ${card.num} (${priceLabel(card.id, settings.basis)})`, { label: 'Annuler', fn: () => undoAdd(key) });
+  const r = refPrice(card.id, settings.basis);
+  flyToDest(refId ? $('ref-img') : null, $('ref-img').currentSrc || imgUrl(card.id, '200w'), r.eur != null ? `+${fmtEur(r.eur)}` : '');
+  refresh();
+  toast(`${coll ? 'Dans ta collection' : 'Dans le lot'} : ${card.name} ${card.num}`, {
+    label: 'Annuler',
+    fn: () => {
+      undo();
+      added = null;
+      refresh();
+    },
+  });
 }
 
 /**
  * Versions à l'illustration identique (tampon Finalist / Participant, Judge Pack, réimpression...) :
  * leurs scores sont quasi égaux et l'image ne permet pas de trancher. On affiche alors la version
  * la moins chère, en général la plus courante (et une estimation prudente), et on propose les
- * autres en vignettes.
+ * autres en vignettes. Si l'écart de prix compte (plus de 1 € et plus de 25 %), il faut choisir
+ * la version avant de pouvoir ajouter.
  */
 const SAME_ART_DELTA = 0.02;
 function preferCommon(best, top) {
   const card = state.byId.get(best.id);
   const twins = top.filter((t) => t.score >= best.score - SAME_ART_DELTA && state.byId.get(t.id)?.num === card.num);
-  if (twins.length < 2) return { card, ambiguous: false };
-  const price = (id) => refPrice(id, settings.basis).eur ?? Infinity;
-  const cheapest = twins.reduce((a, b) => (price(b.id) < price(a.id) ? b : a));
-  return { card: state.byId.get(cheapest.id), ambiguous: true };
+  if (twins.length < 2) return { card, ambiguous: false, needsChoice: false };
+  const price = (id) => refPrice(id, settings.basis).eur;
+  const prices = twins.map((t) => price(t.id)).filter((v) => v != null);
+  const cheapest = twins.reduce((a, b) => ((price(b.id) ?? Infinity) < (price(a.id) ?? Infinity) ? b : a));
+  const lo = Math.min(...prices);
+  const hi = Math.max(...prices);
+  const needs = prices.length >= 2 && hi - lo > 1 && hi > lo * 1.25;
+  return { card: state.byId.get(cheapest.id), ambiguous: true, needsChoice: needs };
+}
+
+function pickVersion(card) {
+  pinned = { card, fromNum: seenNum ?? card.num, manual: pinned?.manual ?? false };
+  current = { ...(current || {}), card, ambiguous: false };
+  if (navigator.vibrate && settings.vibrate) navigator.vibrate(10);
+  display();
+}
+
+function display() {
+  if (!current?.card) return;
+  showResult(current.card);
+  renderVersions(current.card, current.alts, current.ambiguous && !pinned, pickVersion);
+  showRef(current.card);
+  refresh();
 }
 
 function handle(res) {
   const r = tracker.update(res.top);
+  scan = r.state;
+  document.getElementById('app').dataset.scan = r.state;
   const guide = $('guide');
   guide.classList.toggle('locked', r.state === 'locked');
   guide.classList.toggle('tentative', r.state === 'tentative');
@@ -166,26 +309,29 @@ function handle(res) {
     const c = r.best && state.byId.get(r.best.id);
     $('debug').textContent = `${r.state}  score ${r.best?.score?.toFixed(3) ?? '-'}  marge ${r.margin?.toFixed(3) ?? '-'}\n${c ? `${c.num} ${c.name} ${c.variant}` : ''}\n${res.inferMs.toFixed(0)} ms (total ${res.totalMs.toFixed(0)} ms)`;
   }
-  if (r.state === 'locked') {
-    if (!state.byId.get(r.best.id)) return;
-    const { card, ambiguous } = preferCommon(r.best, res.top);
+  if (r.state === 'locked' && state.byId.get(r.best.id)) {
+    lastLockAt = performance.now();
+    const { card, ambiguous, needsChoice: needs } = preferCommon(r.best, res.top);
+    const same = card.num === seenNum; // toujours la même carte dans le cadre
+    if (!same) added = null; // une autre carte est arrivée dans le cadre
     seenNum = card.num;
     if (pinned && card.num !== pinned.fromNum && card.num !== pinned.card.num) pinned = null;
     const shown = pinned?.card || card;
-    const alts = [r.best.id, ...r.alts];
     if (r.isNew && !pinned) feedback('lock');
-    display(shown, alts, ambiguous && !pinned);
-    showTag(shown);
-    setHint('Double tap ou bouton pour ajouter');
-  } else if (r.state === 'tentative') {
-    setHint('Analyse…');
-  } else {
-    if (tracker.armed) {
-      pinned = null;
-      hideTag();
-    }
-    setHint('Place la carte dans le cadre');
+    // Les vignettes de versions s'accumulent tant que la carte reste là : la liste ne change pas sous le doigt
+    const alts = [...new Set([...(same && current?.alts ? current.alts : []), r.best.id, ...r.alts])].slice(0, 8);
+    current = { card: shown, ambiguous: ambiguous && !pinned, needsChoice: needs, alts };
+    display();
+    return;
   }
+  if (r.state === 'none' && tracker.armed) {
+    // Cadre vide depuis un instant : la carte a été retirée
+    if (!pinned?.manual) pinned = null;
+    added = null;
+    seenNum = null;
+    if (!pinned) hideRef();
+  }
+  refresh();
 }
 
 const canScan = () => ready && !paused && !viewsOpen() && camera.alive && document.visibilityState === 'visible';
@@ -232,28 +378,49 @@ async function startCamera() {
 
 // ------------------------------------------------------------ Interface
 function wireUi() {
-  $('btn-add').addEventListener('click', addCurrent);
-  // Double tap sur l'image de la caméra = ajouter la carte affichée en haut
+  $('btn-add').addEventListener('click', () => addCurrent('button'));
+  // Sur l'image de la caméra : double tap = ajouter, appui long = voir la caméra sous l'image officielle
   let lastTap = 0;
+  let downAt = 0;
+  let peekTimer = null;
+  const guide = $('guide');
+  const endPeek = () => {
+    clearTimeout(peekTimer);
+    guide.classList.remove('peek');
+  };
+  $('stage').addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button, .cam-error, .paused, .vband')) return;
+    downAt = performance.now();
+    peekTimer = setTimeout(() => guide.classList.add('peek'), 220);
+  });
   $('stage').addEventListener('pointerup', (e) => {
-    if (e.target.closest('button, .cam-error, .paused')) return;
+    endPeek();
+    if (e.target.closest('button, .cam-error, .paused, .vband')) return;
     const now = performance.now();
+    if (now - downAt > 300) {
+      lastTap = 0; // appui long : pas un tap
+      return;
+    }
     if (now - lastTap < 350) {
       lastTap = 0;
-      addCurrent();
+      addCurrent('tap');
     } else lastTap = now;
   });
-  $('result-thumb').addEventListener('click', () => {
-    const card = state.byId.get(currentShown());
+  $('stage').addEventListener('pointercancel', endPeek);
+  $('stage').addEventListener('pointerleave', endPeek);
+  $('stage').addEventListener('contextmenu', (e) => e.preventDefault());
+  $('result-head').addEventListener('click', () => {
+    const card = shownCard();
     if (card) openDetail(card);
   });
-  $('lot-open').addEventListener('click', openLot);
+  $('dest-open').addEventListener('click', openDest);
+  document.querySelectorAll('.mode-seg button').forEach((b) => b.addEventListener('click', () => setMode(b.dataset.mode)));
   $('btn-collection').addEventListener('click', openCollection);
   $('btn-search').addEventListener('click', () =>
     openSearch((card) => {
-      pinned = { card, fromNum: null };
-      hideTag();
-      display(card, []);
+      pinned = { card, fromNum: card.num, manual: true };
+      current = { card, ambiguous: false, needsChoice: false, alts: [] };
+      display();
       openDetail(card);
     }),
   );
@@ -273,7 +440,20 @@ function wireUi() {
   });
   $('debug').hidden = !settings.debug;
   onViews(() => tracker?.reset());
-  renderLotBar();
+  onLot(refresh);
+  onCollection(refresh);
+  onMode((m, prev) => {
+    added = null; // changer de destination autorise à nouveau le double tap
+    renderBar();
+    refresh();
+    if (m === 'coll') toast('Mode Collection : le double tap range la carte dans ta collection');
+    else if (prev === 'coll' && session.adds.length) {
+      const s = sessionTotals();
+      toast(`Session : ${s.count} carte${s.count > 1 ? 's' : ''} ajoutée${s.count > 1 ? 's' : ''} à ta collection (+${fmtEur(s.eur)})`, { label: 'Voir', fn: openSession });
+    } else toast('Mode Prix : le double tap ajoute la carte au lot');
+  });
+  renderBar();
+  refresh();
 }
 
 function setPaused(p) {
@@ -285,9 +465,8 @@ function setPaused(p) {
 function settingChanged(k) {
   if (k === 'basis') {
     refreshResultPrice();
-    renderLotBar();
-    const card = state.byId.get(currentShown());
-    if (card && !$('price-tag').hidden) showTag(card);
+    renderBar();
+    if (current) renderVersions(current.card, current.alts, current.ambiguous && !pinned, pickVersion);
   }
   if (k === 'debug') $('debug').hidden = !settings.debug;
 }
@@ -301,7 +480,7 @@ async function boot() {
     bootStep('Chargement des données…', 0.03);
     await loadManifest();
     await loadCatalog();
-    renderLotBar();
+    renderBar();
   } catch (e) {
     $('boot').classList.add('error');
     bootStep(`Impossible de charger les données : ${e.message}`);

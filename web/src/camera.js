@@ -59,19 +59,28 @@ export class Camera {
     return true;
   }
 
-  /** Dimensionne le cadre au format d'une carte, le plus grand possible dans la zone caméra. */
+  /**
+   * Dimensionne le cadre au format d'une carte, le plus grand possible dans la zone caméra,
+   * au-dessus de la bande du bas (versions, consignes) qui reste toujours réservée : le cadre
+   * ne bouge pas quand une carte est reconnue, sinon la découpe changerait sous la carte.
+   * Largeur limitée à 70 % de l'écran pour laisser la place aux boutons sur le côté.
+   */
   layoutGuide() {
     const W = this.stage.clientWidth;
     const H = this.stage.clientHeight;
     if (!W || !H) return;
-    let h = H * 0.84;
+    const band = parseFloat(getComputedStyle(this.stage).getPropertyValue('--band-h')) || 0;
+    const top = 12;
+    const avail = Math.max(120, H - band - top);
+    let h = avail * 0.94;
     let w = h * CARD_ASPECT;
-    if (w > W * 0.8) {
-      w = W * 0.8;
+    if (w > W * 0.7) {
+      w = W * 0.7;
       h = w / CARD_ASPECT;
     }
     this.guide.style.width = `${Math.round(w)}px`;
     this.guide.style.height = `${Math.round(h)}px`;
+    this.guide.style.top = `${Math.round(top + avail / 2)}px`;
   }
 
   /** Rectangle du cadre en coordonnées de l'image vidéo (la vidéo est affichée en object-fit: cover). */

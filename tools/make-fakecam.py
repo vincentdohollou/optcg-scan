@@ -23,12 +23,28 @@ def background():
     return np.clip(base + noise + grad, 0, 255).astype(np.uint8)
 
 
+# Position du cadre de visée dans le test (fenêtre 390 x 844), reprise de styles.css
+# (--panel-h, --bar-h, --band-h) et de Camera.layoutGuide() : la carte filmée doit tomber dans
+# le cadre, comme quand on vise avec le téléphone.
+VW, VH, PANEL, BAR, BAND, TOP = 390, 844, 176, 128, 100, 12
+stage_h = VH - PANEL - BAR
+avail = stage_h - BAND - TOP
+gh = avail * 0.94
+gw = gh * 63 / 88
+if gw > VW * 0.7:
+    gw, gh = VW * 0.7, VW * 0.7 * 88 / 63
+scale = max(VW / W, stage_h / H)  # vidéo affichée en object-fit: cover
+off_y = (stage_h - H * scale) / 2
+CARD_W, CARD_H = round(gw / scale * 0.97), round(gh / scale * 0.97)
+CARD_CY = round((TOP + avail / 2 - off_y) / scale)
+
+
 def frame(card_id, angle=2.0, dx=8, dy=-6):
     img = Image.fromarray(background())
     if card_id:
-        c = Image.open(f"fixtures/img/{card_id}.jpg").convert("RGBA").resize((560, 782))
+        c = Image.open(f"fixtures/img/{card_id}.jpg").convert("RGBA").resize((CARD_W, CARD_H))
         c = c.rotate(angle, expand=True, resample=Image.BICUBIC)
-        img.paste(c, ((W - c.width) // 2 + dx, (H - c.height) // 2 + dy), c)
+        img.paste(c, ((W - c.width) // 2 + dx, CARD_CY - c.height // 2 + dy), c)
         img = ImageEnhance.Brightness(img).enhance(0.9).filter(ImageFilter.GaussianBlur(0.8))
     return img.convert("RGB")
 
