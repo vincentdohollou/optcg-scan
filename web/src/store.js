@@ -17,13 +17,37 @@ function load(key, fallback) {
     return fallback;
   }
 }
+// Échec d'enregistrement (stockage plein, navigation privée, stockage désactivé) : l'appli
+// continue en mémoire, mais prévient une fois, sinon tout serait perdu en silence.
+const storageErrorListeners = new Set();
+let storageFailed = false;
+export const onStorageError = (fn) => storageErrorListeners.add(fn);
+function storageError(e) {
+  if (storageFailed) return;
+  storageFailed = true;
+  for (const fn of storageErrorListeners) fn(e);
+}
 function save(key, v) {
   try {
     localStorage.setItem(key, JSON.stringify(v));
-  } catch {
-    // stockage plein ou désactivé : on continue en mémoire
+  } catch (e) {
+    storageError(e);
   }
 }
+/** Le stockage de l'appareil fonctionne-t-il ? (vérifié au lancement) */
+export function checkStorage() {
+  try {
+    localStorage.setItem('opscan.test', '1');
+    localStorage.removeItem('opscan.test');
+    return true;
+  } catch (e) {
+    storageError(e);
+    return false;
+  }
+}
+
+/** Nombre de lots archivés gardés (les plus anciens sont supprimés au-delà). */
+export const MAX_ARCHIVE = 100;
 
 // ------------------------------------------------------------ Réglages
 const DEFAULTS = {
@@ -104,17 +128,18 @@ export const archive = load(K.archive, []);
 export function archiveLot(totals) {
   if (lot.items.length) {
     archive.unshift({ ...JSON.parse(JSON.stringify(lot)), closedAt: new Date().toISOString(), totals });
-    archive.splice(30);
+    archive.splice(MAX_ARCHIVE);
     save(K.archive, archive);
   }
   Object.assign(lot, newLot());
   changed();
 }
-export function restoreLot(id) {
+/** Rouvre un lot archivé ; le lot en cours est archivé avec ses totaux (`totals`). */
+export function restoreLot(id, totals) {
   const i = archive.findIndex((a) => a.id === id);
   if (i < 0) return;
   const [a] = archive.splice(i, 1);
-  if (lot.items.length) archive.unshift({ ...JSON.parse(JSON.stringify(lot)), closedAt: new Date().toISOString() });
+  if (lot.items.length) archive.unshift({ ...JSON.parse(JSON.stringify(lot)), closedAt: new Date().toISOString(), totals });
   Object.assign(lot, { id: a.id, createdAt: a.createdAt, items: a.items });
   save(K.archive, archive);
   changed();
@@ -305,7 +330,7 @@ export function parseBackup(text) {
   if (!data || data.app !== BACKUP_APP) throw new Error("ce fichier n'est pas une sauvegarde OP Scan");
   if (!(data.version <= BACKUP_VERSION)) throw new Error("sauvegarde créée par une version plus récente de l'appli : mets l'appli à jour");
   const archived = Array.isArray(data.archive)
-    ? data.archive.slice(0, 30).map((a) => ({
+    ? data.archive.slice(0, MAX_ARCHIVE).map((a) => ({
         id: uid(),
         createdAt: typeof a?.createdAt === 'string' ? a.createdAt : new Date().toISOString(),
         closedAt: typeof a?.closedAt === 'string' ? a.closedAt : null,
@@ -339,7 +364,7 @@ export function applyBackup(b, mode) {
       else collection.items.push({ ...x });
     }
     archive.unshift(...b.archive);
-    archive.splice(30);
+    archive.splice(MAX_ARCHIVE);
   }
   save(K.archive, archive);
   changed();

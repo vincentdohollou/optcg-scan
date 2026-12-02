@@ -1,13 +1,13 @@
 // Interface : bandeau de la carte reconnue, vues (détail, lot, recherche, réglages), toast.
 import {
-  BASES, cardmarketUrl, changeOver, ebayGradedUrl, imgUrl, loadHistory, priceLabel, pricePair, rawPrices, refPrice,
-  state, tcgplayerUrl, variantsOf,
+  BASES, cardmarketUrl, changeOver, ebayGradedUrl, imgUrl, isStale, loadHistory, priceLabel, pricePair, rawPrices,
+  refPrice, state, tcgplayerUrl, variantsOf,
 } from './data.js';
 import { drawChart } from './chart.js';
 import { openCollection } from './collection.js';
-import { escapeHtml, fmtDate, fmtEur, fmtPct, fmtUsd, h, plural } from './format.js';
+import { escapeHtml, fmtDate, fmtEur, fmtPct, fmtShortDate, fmtUsd, h, plural } from './format.js';
 import {
-  addToLot, archive, archiveLot, collectFromScan, deleteArchived, getMode, lot, lotCount, moveLotToCollection,
+  addToLot, archive, archiveLot, collectFromScan, deleteArchived, getMode, lot, lotCount, MAX_ARCHIVE, moveLotToCollection,
   onCollection, onLot, ownedQty, resetSession, restoreLot, session, uncollect, undoAdd,
   setQty, setSetting, settings,
 } from './store.js';
@@ -22,14 +22,21 @@ const viewListeners = new Set();
 export const onViews = (fn) => viewListeners.add(fn);
 export const viewsOpen = () => stack.length > 0;
 export const topView = () => stack.at(-1);
+// Vues à redessiner au retour, parce que leurs données ont changé pendant qu'une autre vue
+// était par-dessus (ex. carte ajoutée au lot depuis une fiche ouverte depuis le lot).
+const renderers = new Map();
+const dirty = new Set();
+export const markDirty = (id) => dirty.add(id);
 
 export function openView(id, render) {
   const el = $(id);
+  if (render) renderers.set(id, render);
   if (stack.at(-1) === id) {
     render?.();
     return;
   }
   render?.();
+  dirty.delete(id);
   // La dernière vue ouverte passe au-dessus des autres (ex. une fiche ouverte depuis le lot)
   el.style.zIndex = String(20 + stack.length);
   el.hidden = false;
@@ -40,6 +47,11 @@ export function openView(id, render) {
 function closeTop() {
   const id = stack.pop();
   if (id) $(id).hidden = true;
+  const top = stack.at(-1);
+  if (top && dirty.has(top)) {
+    dirty.delete(top);
+    renderers.get(top)?.();
+  }
   viewListeners.forEach((fn) => fn(stack.length));
 }
 window.addEventListener('popstate', () => {
@@ -49,7 +61,7 @@ document.querySelectorAll('[data-close]').forEach((b) => b.addEventListener('cli
 
 // ------------------------------------------------------------ Toast
 let toastTimer = null;
-export function toast(msg, action) {
+export function toast(msg, action, ms) {
   const t = $('toast');
   t.innerHTML = '';
   t.append(h('span', { class: 't-msg' }, msg));
@@ -60,7 +72,7 @@ export function toast(msg, action) {
   toastTimer = setTimeout(() => {
     t.hidden = true;
     document.body.classList.remove('has-toast');
-  }, action ? 5000 : 2500);
+  }, ms ?? (action ? 5000 : 2500));
 }
 
 // ------------------------------------------------------------ Bandeau du haut
@@ -146,6 +158,13 @@ function renderPrices() {
   }
   document.querySelector('.pcol[data-src="cm"]').classList.toggle('ref', pp.refSource === 'cm');
   document.querySelector('.pcol[data-src="tcg"]').classList.toggle('ref', pp.refSource === 'tcg');
+  for (const [src, label] of [['cm', 'Cardmarket'], ['tcg', 'TCGplayer']]) {
+    const el = document.querySelector(`.pcol[data-src="${src}"] .plabel`);
+    const old = isStale(src);
+    el.textContent = old ? `${label} · ${fmtShortDate(state.asOf[src])}` : label;
+    el.classList.toggle('old', old);
+    el.title = old ? 'Prix pas mis à jour depuis plus de 2 jours' : '';
+  }
 }
 
 export function refreshResultPrice() {
@@ -311,7 +330,7 @@ function renderDetail(card, onAdd) {
         h('div', { class: 'result-meta' }, ...metaChips(card)),
         h('div', { class: 'muted' }, `${card.setName || ''}${card.released ? `, ${fmtDate(card.released)}` : ''}`),
         h('div', { class: 'big' }, ref.eur == null ? '-' : `${ref.approx ? '≈ ' : ''}${fmtEur(ref.eur)}`),
-        h('div', { class: 'muted' }, ref.source === 'tcg' ? 'Prix TCGplayer converti en €' : BASES[settings.basis].label),
+        h('div', { class: 'muted' }, ref.source === 'tcg' ? 'Prix TCGplayer converti en €' : BASES[ref.cmBasis || settings.basis].label),
         delta,
         detailButtons(card, onAdd),
         ownedQty(card.id) ? h('div', { class: 'muted' }, `Dans ta collection : ×${ownedQty(card.id)}`) : null,
@@ -387,6 +406,7 @@ function detailButtons(card, onAdd) {
 export function lotTotals(basis = settings.basis) {
   let eur = 0;
   let usd = 0;
+  let usdMissing = 0;
   let missing = 0;
   let approx = 0;
   for (const it of lot.items) {
@@ -396,8 +416,9 @@ export function lotTotals(basis = settings.basis) {
     if (r.approx) approx += it.qty;
     const p = rawPrices(it.id);
     if (p.tcgMarket != null) usd += p.tcgMarket * it.qty;
+    else usdMissing += it.qty;
   }
-  return { eur, usd, missing, approx, count: lotCount() };
+  return { eur, usd, usdMissing, missing, approx, count: lotCount() };
 }
 
 export function openLot() {
@@ -418,7 +439,7 @@ function renderLot() {
     h('div', { class: 'lot-head' },
       h('div', {},
         h('div', { class: 'lot-total-big' }, fmtEur(t.eur)),
-        h('div', { class: 'muted' }, `${plural(t.count, 'carte', 'cartes')} · TCGplayer ${fmtUsd(t.usd)}`),
+        h('div', { class: 'muted' }, `${plural(t.count, 'carte', 'cartes')} · TCGplayer ${fmtUsd(t.usd)}${t.usdMissing ? ` (${plural(t.usdMissing, 'carte', 'cartes')} sans prix TCGplayer)` : ''}`),
       ),
     ),
     h('div', { class: 'field' }, h('label', {}, 'Prix utilisé'), basisSel),
@@ -459,6 +480,7 @@ function renderLot() {
     ),
     h('div', { class: 'btn-row' }, h('button', { class: 'btn', onclick: openCollection }, 'Voir ma collection ›')),
     archive.length ? h('div', { class: 'section' }, 'Lots précédents') : null,
+    archive.length >= MAX_ARCHIVE - 10 ? h('p', { class: 'note' }, `Les ${MAX_ARCHIVE} derniers lots sont gardés : au-delà, le plus ancien est supprimé.`) : null,
     archive.length
       ? h('ul', { class: 'lot-items' }, archive.map((a) =>
           h('li', { class: 'lot-item' },
@@ -466,7 +488,7 @@ function renderLot() {
               h('div', { class: 'li-name' }, `Lot du ${fmtDate(a.createdAt)}`),
               h('div', { class: 'li-meta' }, `${plural(a.items.reduce((s, x) => s + x.qty, 0), 'carte', 'cartes')} · ${a.totals ? `${fmtEur(a.totals.eur)} à l'archivage` : ''}`),
             ),
-            h('button', { class: 'btn', onclick: () => { restoreLot(a.id); renderLot(); } }, 'Rouvrir'),
+            h('button', { class: 'btn', onclick: () => { restoreLot(a.id, lotTotals()); renderLot(); } }, 'Rouvrir'),
             h('button', { class: 'btn danger', 'aria-label': 'Supprimer', onclick: () => { if (confirmDelete()) { deleteArchived(a.id); renderLot(); } } }, '✕'),
           )))
       : null,
@@ -475,6 +497,9 @@ function renderLot() {
 
 const confirmDelete = () => window.confirm('Supprimer ce lot archivé ?');
 
+/** Nombre au format français pour le CSV (« 5,00 ») : Excel en français le lit comme un nombre. */
+const dec = (v) => (v == null || !Number.isFinite(v) ? '' : v.toFixed(2).replace('.', ','));
+
 function lotRows() {
   const rows = [['numero', 'nom', 'version', 'rarete', 'extension', 'quantite', 'prix_unitaire_eur', 'total_eur', 'source_prix', 'tcgplayer_usd', 'id_tcgplayer', 'id_cardmarket']];
   for (const it of lot.items) {
@@ -482,7 +507,7 @@ function lotRows() {
     if (!c) continue;
     const r = refPrice(it.id, settings.basis);
     const p = rawPrices(it.id);
-    rows.push([c.num, c.name, c.variant, c.rarity, c.setName, it.qty, r.eur?.toFixed(2) ?? '', r.eur != null ? (r.eur * it.qty).toFixed(2) : '', r.source === 'tcg' ? 'TCGplayer' : `Cardmarket ${BASES[settings.basis].short}${r.approx ? ' (approx.)' : ''}`, p.tcgMarket ?? '', c.id, c.cm ?? '']);
+    rows.push([c.num, c.name, c.variant, c.rarity, c.setName, it.qty, dec(r.eur), dec(r.eur != null ? r.eur * it.qty : null), r.source === 'tcg' ? 'TCGplayer' : `Cardmarket ${BASES[r.cmBasis || settings.basis].short}${r.approx ? ' (approx.)' : ''}`, dec(p.tcgMarket), c.id, c.cm ?? '']);
   }
   return rows;
 }
@@ -512,10 +537,12 @@ function shareLot() {
 onLot(() => {
   renderBar();
   if (stack.at(-1) === 'view-lot') renderLot();
+  else if (stack.includes('view-lot')) markDirty('view-lot');
 });
 onCollection(() => {
   renderBar();
   if (stack.at(-1) === 'view-session') renderSession();
+  else if (stack.includes('view-session')) markDirty('view-session');
 });
 
 // ------------------------------------------------------------ Session (cartes ajoutées à la collection)

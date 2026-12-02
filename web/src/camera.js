@@ -35,9 +35,15 @@ export class Camera {
       // réglages facultatifs
     }
     this.layoutGuide();
+    // Nouveau flux : la lampe est éteinte, on la rallume si elle l'était avant l'arrêt
+    if (this.torch) {
+      this.torch = false;
+      await this.setTorch(true).catch(() => {});
+    }
     return this;
   }
 
+  /** Coupe la caméra (pause, appli en arrière-plan, écran consulté longtemps) : batterie et chaleur. */
   stop() {
     this.stream?.getTracks().forEach((t) => t.stop());
     this.stream = null;

@@ -9,7 +9,7 @@ import {
   applyBackup, clearCollection, collection, collectionCount, exportData, isPersisted, markBackedUp,
   onCollection, parseBackup, setCollectionQty, setSetting, settings,
 } from './store.js';
-import { openDetail, openView, toast, topView } from './ui.js';
+import { markDirty, openDetail, openView, toast, topView } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 const fill = (el, ...children) => el.replaceChildren(...children.flat().filter((c) => c != null && c !== false));
@@ -295,4 +295,5 @@ async function saveFile() {
 
 onCollection(() => {
   if (topView() === 'view-collection') renderCollection();
+  else markDirty('view-collection');
 });

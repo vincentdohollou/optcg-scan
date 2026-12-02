@@ -1,5 +1,5 @@
 // Données de l'appli : catalogue, prix, historique, réglages de prix.
-import { fmtEur, fmtUsd, todayEpochDay } from './format.js';
+import { fmtEur, fmtUsd, parseIso, todayEpochDay } from './format.js';
 import { cleanShape } from './portfolio.js';
 
 const BASE = new URL('./', document.baseURI).href;
@@ -92,17 +92,28 @@ export const BASES = {
   tcg: { label: 'TCGplayer (converti en €)', short: 'TCGplayer' },
 };
 
+// Prix Cardmarket à utiliser pour chaque base, avec son repli quand il manque (ex. aucune offre
+// en vente : pas de prix bas, on prend la tendance). On garde la base réellement utilisée pour
+// que le libellé affiché dise la vérité.
+const CM_FIELDS = { trend: ['cmTrend', 'cmAvg7'], avg7: ['cmAvg7', 'cmTrend'], avg30: ['cmAvg30', 'cmTrend'], low: ['cmLow', 'cmTrend'] };
+const FIELD_BASIS = { cmTrend: 'trend', cmAvg7: 'avg7', cmAvg30: 'avg30', cmLow: 'low' };
+function cmPick(p, basis) {
+  for (const f of CM_FIELDS[basis] || CM_FIELDS.trend) if (p[f] != null) return { eur: p[f], basis: FIELD_BASIS[f] };
+  return null;
+}
+
 /**
  * Prix de référence d'une carte selon la base choisie.
- * Retourne { eur, source: 'cm' | 'tcg', approx: bool } ; repli sur TCGplayer converti si Cardmarket manque.
+ * Retourne { eur, source: 'cm' | 'tcg', approx: bool, cmBasis } ; repli sur TCGplayer converti si
+ * Cardmarket manque. cmBasis : la base Cardmarket réellement utilisée (après repli).
  */
 export function refPrice(id, basis = 'trend') {
   const p = rawPrices(id);
   const card = state.byId.get(id);
-  const pick = { trend: p.cmTrend ?? p.cmAvg7, avg7: p.cmAvg7 ?? p.cmTrend, avg30: p.cmAvg30 ?? p.cmTrend, low: p.cmLow ?? p.cmTrend }[basis];
-  if (basis !== 'tcg' && pick != null) return { eur: pick, source: 'cm', approx: (card?.cmQ ?? 0) <= 1 };
+  const pick = cmPick(p, basis === 'tcg' ? 'trend' : basis);
+  if (basis !== 'tcg' && pick) return { eur: pick.eur, source: 'cm', approx: (card?.cmQ ?? 0) <= 1, cmBasis: pick.basis };
   if (p.tcgMarket != null) return { eur: p.tcgMarket * state.fx, source: 'tcg', approx: basis !== 'tcg' };
-  if (pick != null) return { eur: pick, source: 'cm', approx: true };
+  if (pick) return { eur: pick.eur, source: 'cm', approx: true, cmBasis: pick.basis };
   return { eur: null, source: null, approx: false };
 }
 
@@ -114,13 +125,22 @@ export function refPrice(id, basis = 'trend') {
 export function pricePair(id, basis = 'trend') {
   const p = rawPrices(id);
   const card = state.byId.get(id);
-  const cmBasis = basis === 'tcg' ? 'trend' : basis;
-  const cm = { trend: p.cmTrend ?? p.cmAvg7, avg7: p.cmAvg7 ?? p.cmTrend, avg30: p.cmAvg30 ?? p.cmTrend, low: p.cmLow ?? p.cmTrend }[cmBasis];
+  const cm = cmPick(p, basis === 'tcg' ? 'trend' : basis);
   return {
-    cm: cm == null ? null : { eur: cm, approx: (card?.cmQ ?? 0) <= 1, label: BASES[cmBasis].short },
+    cm: cm == null ? null : { eur: cm.eur, approx: (card?.cmQ ?? 0) <= 1, label: BASES[cm.basis].short },
     tcg: p.tcgMarket == null ? null : { usd: p.tcgMarket, eur: p.tcgMarket * state.fx },
     refSource: refPrice(id, basis).source,
   };
+}
+
+/**
+ * Prix périmés ? Les deux sources sont mises à jour chaque jour ; au-delà de 60 h, la mise à jour
+ * de la nuit a échoué (ou l'appli est restée ouverte depuis longtemps).
+ */
+export const STALE_HOURS = 60;
+export function isStale(src) {
+  const d = parseIso(state.asOf?.[src]);
+  return Boolean(d) && Date.now() - d.getTime() > STALE_HOURS * 3_600_000;
 }
 
 export function priceLabel(id, basis) {

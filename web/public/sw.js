@@ -82,6 +82,8 @@ function isolate(res) {
 
 function route(req, url) {
   const p = url.pathname;
+  // Vérification de mise à jour par l'appli : toujours le réseau, sans rien mettre en cache
+  if (url.searchParams.has('fresh')) return fetch(req, { cache: 'no-store' });
   if (p.endsWith('/data/manifest.json')) return networkFirst(req, DATA);
   if (url.searchParams.has('v')) return cacheFirstVersioned(req, DATA);
   if (req.mode === 'navigate') return networkFirst(req, SHELL);

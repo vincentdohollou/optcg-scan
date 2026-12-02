@@ -130,6 +130,21 @@ with sync_playwright() as p:
     lines = page.locator(".lot-items").first.locator(".lot-item").count()
     check(lines == 2, f"une ligne par carte : {lines} lignes")
     page.screenshot(path=f"{OUT}/3-lot.png")
+    # Ajout depuis une fiche ouverte par-dessus le lot : le lot est à jour au retour
+    page.locator("#lot-body .lot-items .lot-item img").first.click()
+    page.wait_for_selector("#view-detail:not([hidden])")
+    page.get_by_role("button", name="+ Ajouter au lot").click()
+    page.go_back()
+    page.wait_for_selector("#view-detail", state="hidden")
+    page.wait_for_function("() => document.querySelector('#lot-body .lot-head .muted').textContent.startsWith('4 ')", timeout=5000)
+    check(True, "lot à jour au retour d'une fiche (ajout depuis la fiche)")
+    page.locator("#lot-body .lot-items .lot-item").first.get_by_role("button", name="Retirer un exemplaire").click()
+    page.wait_for_function("() => document.querySelector('#lot-body .lot-head .muted').textContent.startsWith('3 ')", timeout=5000)
+    # Export CSV lisible par Excel en français (virgule décimale)
+    with page.expect_download() as dl:
+        page.get_by_role("button", name="Exporter (CSV)").click()
+    csv = open(dl.value.path(), encoding="utf-8-sig").read()
+    check("6,46" in csv and "6.46" not in csv, "export CSV : prix avec virgule décimale")
     page.go_back()
     page.wait_for_selector("#view-lot", state="hidden")
 
@@ -160,6 +175,16 @@ with sync_playwright() as p:
     page.click(".mode-seg button[data-mode=lot]")
     check(page.evaluate("document.body.dataset.mode") == "lot", "retour au mode Prix")
     time.sleep(2.6)
+
+    # Pause : la caméra est coupée (batterie), puis repart
+    track = "document.getElementById('video').srcObject?.getVideoTracks()[0]?.readyState"
+    page.click("#btn-pause")
+    page.wait_for_function(f"() => {track} === 'ended'", timeout=5000)
+    check(True, "pause : caméra coupée")
+    page.click("#paused")
+    page.wait_for_function(f"() => {track} === 'live'", timeout=10000)
+    page.wait_for_function("() => document.getElementById('app').dataset.scan === 'locked'", timeout=30000)
+    check(True, "reprise : caméra rallumée et reconnaissance repartie")
 
     # Collection : ranger le lot, sauvegarder dans un fichier, vider, restaurer depuis le fichier
     page.on("dialog", lambda d: d.accept())

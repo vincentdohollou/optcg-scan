@@ -11,10 +11,21 @@ export const fmtUsd = (v) => (v == null || !Number.isFinite(v) ? '-' : usd.forma
 export const fmtPct = (v) => `${v > 0 ? '+' : v < 0 ? '−' : ''}${pctFmt.format(Math.abs(v * 100))} %`;
 export const fmtDay = (epochDay) => dateFmt.format(new Date(epochDay * 86_400_000));
 export const fmtMonth = (epochDay, withYear) => (withYear ? monthYearFmt : monthFmt).format(new Date(epochDay * 86_400_000));
+/** Date ISO, y compris avec un fuseau sans deux-points (« +0100 ») ; null si illisible. */
+export const parseIso = (iso) => {
+  if (!iso) return null;
+  const d = new Date(String(iso).replace(/(\d{2})(\d{2})$/, '$1:$2'));
+  return Number.isNaN(d.getTime()) ? null : d;
+};
 export const fmtDate = (iso) => {
   if (!iso) return '-';
-  const d = new Date(String(iso).replace(/(\d{2})(\d{2})$/, '$1:$2'));
-  return Number.isNaN(d.getTime()) ? String(iso).slice(0, 10) : dateFmt.format(d);
+  const d = parseIso(iso);
+  return d ? dateFmt.format(d) : String(iso).slice(0, 10);
+};
+const shortFmt = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+export const fmtShortDate = (iso) => {
+  const d = parseIso(iso);
+  return d ? shortFmt.format(d) : '';
 };
 export const plural = (n, one, many) => `${n} ${n > 1 ? many : one}`;
 export const todayEpochDay = () => Math.floor(Date.now() / 86_400_000);

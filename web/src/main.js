@@ -2,11 +2,11 @@
 import { Camera } from './camera.js';
 import { openCollection } from './collection.js';
 import { Recognizer, Tracker } from './scanner.js';
-import { imgUrl, loadCatalog, loadManifest, refPrice, state, url, variantsOf } from './data.js';
-import { fmtEur } from './format.js';
+import { imgUrl, isStale, loadCatalog, loadManifest, refPrice, state, url, variantsOf } from './data.js';
+import { fmtEur, fmtShortDate } from './format.js';
 import {
-  addToLot, collectFromScan, getMode, lot, onCollection, onLot, onMode, onSettings, ownedQty, session, setMode,
-  settings, uncollect, undoAdd,
+  addToLot, checkStorage, collectFromScan, getMode, lot, onCollection, onLot, onMode, onSettings, onStorageError,
+  ownedQty, requestPersistence, session, setMode, settings, uncollect, undoAdd,
 } from './store.js';
 import {
   currentShown, flyToDest, onViews, openDest, openDetail, openSearch, openSession, openSettings, refreshResultPrice,
@@ -22,6 +22,9 @@ function bootStep(text, progress) {
 }
 function hideBoot() {
   $('boot').hidden = true;
+}
+function retryButton() {
+  return Object.assign(document.createElement('button'), { className: 'btn primary', textContent: 'Réessayer', onclick: () => location.reload() });
 }
 
 async function fetchWithProgress(u, onProgress) {
@@ -336,6 +339,18 @@ function handle(res) {
 
 const canScan = () => ready && !paused && !viewsOpen() && camera.alive && document.visibilityState === 'visible';
 
+// La caméra est coupée quand elle ne sert pas : pause, appli en arrière-plan, ou autre écran
+// consulté plus de 15 s (collection, lot...). Un coup d'œil rapide à une fiche ne la coupe pas,
+// pour ne pas attendre son redémarrage au retour.
+const VIEW_IDLE_MS = 15_000;
+let viewTimer = null;
+const cameraWanted = () => ready && !paused && document.visibilityState === 'visible' && !(viewsOpen() && viewTimer === 'stopped');
+function syncCamera() {
+  if (cameraWanted()) {
+    if (!camera.alive) startCamera();
+  } else camera.stop();
+}
+
 async function tick() {
   if (!canScan()) {
     setTimeout(tick, 250);
@@ -355,12 +370,21 @@ async function tick() {
   setTimeout(() => requestAnimationFrame(tick), wait);
 }
 
-async function startCamera() {
+let starting = null;
+function startCamera() {
+  starting ??= startCameraNow().finally(() => {
+    starting = null;
+  });
+  return starting;
+}
+async function startCameraNow() {
   const err = $('cam-error');
   try {
     await camera.start();
     err.hidden = true;
     $('btn-torch').hidden = !camera.torchSupported;
+    $('btn-torch').classList.toggle('on', camera.torch);
+    if (!cameraWanted()) camera.stop(); // mise en pause ou appli quittée pendant le démarrage
   } catch (e) {
     const denied = e?.name === 'NotAllowedError' || e?.name === 'SecurityError';
     err.replaceChildren(
@@ -436,10 +460,23 @@ function wireUi() {
     }
   });
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible' && ready && !camera.alive) startCamera();
+    syncCamera();
+    if (document.visibilityState === 'visible') checkForUpdate();
   });
   $('debug').hidden = !settings.debug;
-  onViews(() => tracker?.reset());
+  onViews((n) => {
+    tracker?.reset();
+    if (n > 0 && viewTimer == null) {
+      viewTimer = setTimeout(() => {
+        viewTimer = 'stopped';
+        syncCamera();
+      }, VIEW_IDLE_MS);
+    } else if (n === 0) {
+      if (typeof viewTimer === 'number') clearTimeout(viewTimer);
+      viewTimer = null;
+      syncCamera();
+    }
+  });
   onLot(refresh);
   onCollection(refresh);
   onMode((m, prev) => {
@@ -460,6 +497,7 @@ function setPaused(p) {
   paused = p;
   $('paused').hidden = !p;
   $('btn-pause').classList.toggle('on', p);
+  syncCamera();
 }
 
 function settingChanged(k) {
@@ -472,9 +510,48 @@ function settingChanged(k) {
 }
 onSettings((k) => settingChanged(k));
 
+// ------------------------------------------------------------ Mise à jour (appli restée ouverte)
+// Au retour sur l'appli : nouvelle version publiée, ou nouveaux prix depuis l'ouverture ?
+// On propose de recharger (le modèle reste en cache, c'est rapide).
+let lastCheck = Date.now();
+async function checkForUpdate() {
+  if (!state.manifest || Date.now() - lastCheck < 10 * 60_000 || navigator.onLine === false) return;
+  lastCheck = Date.now();
+  try {
+    const [html, man] = await Promise.all([
+      fetch(url('./?fresh=1'), { cache: 'no-store' }).then((r) => (r.ok ? r.text() : '')),
+      fetch(url('data/manifest.json'), { cache: 'no-store' }).then((r) => (r.ok ? r.json() : null)),
+    ]);
+    const cur = document.querySelector('script[type="module"][src*="assets/index-"]')?.getAttribute('src')?.match(/index-[\w-]+\.js/)?.[0];
+    const next = html.match(/assets\/(index-[\w-]+\.js)/)?.[1];
+    const newApp = Boolean(cur && next && cur !== next);
+    const newPrices = Boolean(man?.builtAt && man.builtAt !== state.manifest.builtAt);
+    if (newApp || newPrices) {
+      toast(newApp ? "Nouvelle version de l'appli disponible" : 'Nouveaux prix disponibles', { label: 'Recharger', fn: () => location.reload() }, 12_000);
+    }
+  } catch {
+    // hors ligne : on réessaiera au prochain retour
+  }
+}
+
+/** Prévient si les prix ont plus de 60 h (mise à jour de la nuit en échec). */
+function warnStalePrices() {
+  const old = ['cm', 'tcg'].filter(isStale);
+  if (!old.length) return;
+  const names = { cm: 'Cardmarket', tcg: 'TCGplayer' };
+  toast(`Prix ${old.map((s) => `${names[s]} du ${fmtShortDate(state.asOf[s])}`).join(', ')} : la mise à jour quotidienne n'a pas eu lieu, prudence.`, null, 8000);
+}
+
 // ------------------------------------------------------------ Démarrage
 async function boot() {
   registerSW();
+  onStorageError(() => {
+    toast("Impossible d'enregistrer sur ce téléphone (stockage plein ou navigation privée) : tes ajouts seront perdus en fermant l'appli. Sauvegarde ta collection dans un fichier.",
+      { label: 'Ma collection', fn: openCollection }, 15_000);
+  });
+  checkStorage();
+  // Demande au navigateur de ne pas effacer les données de l'appli (collection, lots, modèle en cache)
+  requestPersistence();
   wireUi();
   try {
     bootStep('Chargement des données…', 0.03);
@@ -484,7 +561,8 @@ async function boot() {
   } catch (e) {
     $('boot').classList.add('error');
     bootStep(`Impossible de charger les données : ${e.message}`);
-    $('boot-note').textContent = 'Vérifie ta connexion puis recharge la page.';
+    $('boot-note').textContent = 'Vérifie ta connexion, puis réessaie.';
+    $('boot-note').after(retryButton());
     return;
   }
   const m = state.manifest;
@@ -508,12 +586,16 @@ async function boot() {
   }
   bootStep('Ouverture de la caméra…', 1);
   hideBoot();
+  warnStalePrices();
   if (ready) {
     await startCamera();
     tick();
   } else {
     $('cam-error').hidden = false;
-    $('cam-error').textContent = 'Reconnaissance indisponible pour le moment. Utilise la recherche (loupe).';
+    $('cam-error').replaceChildren(
+      Object.assign(document.createElement('span'), { textContent: 'Reconnaissance indisponible pour le moment (connexion ?). La recherche (loupe) fonctionne.' }),
+      retryButton(),
+    );
   }
 }
 
